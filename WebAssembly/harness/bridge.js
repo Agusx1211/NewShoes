@@ -598,6 +598,7 @@ const harnessState = {
 // into it; the worker executor remains a synchronous semantic delegate.
 const { hooks: d3d8Hooks, diag: d3d8Diag } = createD3D8Executor({
   canvas: executorCanvas,
+  presentationCanvas: canvas,
   gl,
   s3tc,
   fallbackContext,
@@ -1325,6 +1326,9 @@ function createThreadedEngineController() {
         }
         return;
       }
+      case "d3d8GammaRamp":
+        setD3D8GammaRamp(msg.payload);
+        return;
       case "mss":
         handleMssMessage(msg);
         return;
