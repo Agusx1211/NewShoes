@@ -115,8 +115,18 @@ function dirname(path) {
   return slash < 0 ? "" : normalized.slice(0, slash).toLowerCase();
 }
 
-function emitProgress(requestId, phase, detail, completed = 0, total = 0) {
-  self.postMessage({ kind: "progress", requestId, phase, detail, completed, total });
+// A Cabinet can produce thousands of small writes per second. Count every
+// byte, but send only the first, periodic and final updates to the launcher.
+function createProgressReporter(requestId, phase, total) {
+  let completed = 0;
+  let nextUpdate = 0;
+  return (detail, delta) => {
+    completed += delta;
+    const now = performance.now();
+    if (completed < total && now < nextUpdate) return;
+    nextUpdate = now + 50;
+    self.postMessage({ kind: "progress", requestId, phase, detail, completed, total });
+  };
 }
 
 class BlobReader {
@@ -248,7 +258,9 @@ async function validateBigReader(reader, label, requiredEntries = []) {
   };
 
   for (let index = 0; index < entryCount; index += 1) {
-    await ensure(cursor + 9, `${label}: BIGF directory ended before entry ${index}`);
+    if (cursor + 9 > directoryLength) {
+      await ensure(cursor + 9, `${label}: BIGF directory ended before entry ${index}`);
+    }
     const offset = u32be(directory, cursor);
     const size = u32be(directory, cursor + 4);
     let pathEnd = cursor + 8;
@@ -462,13 +474,12 @@ async function scanSources(files, requestId) {
   });
   const directoryKinds = inferDirectEditions(normalized);
   const errors = [];
-  let scanned = 0;
+  const advance = createProgressReporter(requestId, "scan", normalized.length);
 
   for (const item of normalized) {
     const leaf = basename(item.path);
     const lower = leaf.toLowerCase();
-    scanned += 1;
-    emitProgress(requestId, "scan", `Inspecting ${leaf}`, scanned, normalized.length);
+    advance(`Inspecting ${leaf}`, 1);
     try {
       if (lower.endsWith(".big")) {
         // Installed games can include patch/mod archives that are not part of
@@ -792,7 +803,7 @@ function writeAll(output, bytes, at, label) {
   return bytes.byteLength;
 }
 
-async function copyReader(reader, outputPath, requestId, progress) {
+async function copyReader(reader, outputPath, advance) {
   const output = await openOutput(outputPath);
   try {
     const chunkSize = 4 * 1024 * 1024;
@@ -801,8 +812,7 @@ async function copyReader(reader, outputPath, requestId, progress) {
       const bytes = await reader.read(offset, Math.min(chunkSize, reader.size - offset));
       const written = writeAll(output, bytes, offset, outputPath);
       offset += written;
-      progress.completed += written;
-      emitProgress(requestId, "prepare", basename(outputPath), progress.completed, progress.total);
+      advance(basename(outputPath), written);
     }
     output.flush();
     if (output.getSize() !== reader.size) throw new Error(`${outputPath}: OPFS size mismatch`);
@@ -811,7 +821,7 @@ async function copyReader(reader, outputPath, requestId, progress) {
   }
 }
 
-async function extractCabGroup(cabinet, targets, requestId, progress, outputRoot) {
+async function extractCabGroup(cabinet, targets, advance, outputRoot) {
   const byFolder = new Map();
   for (const target of targets) {
     if (!byFolder.has(target.candidate.entry.folderIndex)) byFolder.set(target.candidate.entry.folderIndex, []);
@@ -863,8 +873,7 @@ async function extractCabGroup(cabinet, targets, requestId, progress, outputRoot
           const destination = Math.max(0, folderCursor - entry.folderOffset);
           const slice = block.subarray(sourceStart, sourceEnd);
           const written = writeAll(outputs.get(target), slice, destination, target.archive.name);
-          progress.completed += written;
-          emitProgress(requestId, "prepare", target.archive.name, progress.completed, progress.total);
+          advance(target.archive.name, written);
         }
         dictionary = updatedDictionary(dictionary, block);
         folderCursor = blockEnd;
@@ -896,7 +905,7 @@ async function extractCabGroup(cabinet, targets, requestId, progress, outputRoot
   }
 }
 
-async function writeLooseScripts(target, outputRoot, requestId, progress) {
+async function writeLooseScripts(target, outputRoot, advance) {
   const loaded = [];
   for (const script of target.scripts) {
     const bytes = await readCandidateBytes(script.candidate);
@@ -930,8 +939,7 @@ async function writeLooseScripts(target, outputRoot, requestId, progress) {
     output.close();
   }
   target.size = total;
-  progress.completed += total;
-  emitProgress(requestId, "prepare", target.archive.name, progress.completed, progress.total);
+  advance(target.archive.name, total);
 }
 
 async function loadCursorFiles(selection) {
@@ -963,7 +971,7 @@ async function loadCursorFiles(selection) {
   return files;
 }
 
-async function writeOriginalCursorPack(selection, outputRoot, requestId, progress) {
+async function writeOriginalCursorPack(selection, outputRoot, advance) {
   if (!selection.ready) return null;
   const loaded = await loadCursorFiles(selection);
   const entries = selection.selected.map((selected) => ({
@@ -1000,8 +1008,7 @@ async function writeOriginalCursorPack(selection, outputRoot, requestId, progres
   } finally {
     output.close();
   }
-  progress.completed += total;
-  emitProgress(requestId, "prepare", "Original game cursors", progress.completed, progress.total);
+  advance("Original game cursors", total);
   const validation = await validateBigReader(
     await readOpfsFile(outputPath), ORIGINAL_CURSOR_PACK_NAME,
     REQUIRED_CURSOR_NAMES.map((name) => `Data\\Cursors\\${name}`));
@@ -1100,9 +1107,7 @@ async function readCabEntryGroup(cabinet, entries, maxBytes = MAX_LOOSE_SCRIPT_B
   return outputs;
 }
 
-async function materializeSelection(selection, outputRoot, requestId,
-    progress = { completed: 0, total: selection.totalBytes }, videoSelection = { selected: [] },
-    cursorSelection = { ready: false }) {
+async function materializeSelection(selection, outputRoot, advance, videoSelection, cursorSelection) {
   const cabGroups = new Map();
   const targets = [...selection.selected, ...videoSelection.selected];
   for (const target of targets) {
@@ -1110,14 +1115,14 @@ async function materializeSelection(selection, outputRoot, requestId,
       if (!cabGroups.has(target.candidate.cabinet)) cabGroups.set(target.candidate.cabinet, []);
       cabGroups.get(target.candidate.cabinet).push(target);
     } else if (target.kind === "scripts") {
-      await writeLooseScripts(target, outputRoot, requestId, progress);
+      await writeLooseScripts(target, outputRoot, advance);
     } else {
       await copyReader(target.candidate.reader, targetOutputPath(outputRoot, target),
-        requestId, progress);
+        advance);
     }
   }
   for (const [cabinet, targets] of cabGroups) {
-    await extractCabGroup(cabinet, targets, requestId, progress, outputRoot);
+    await extractCabGroup(cabinet, targets, advance, outputRoot);
   }
   const archives = selection.selected.map((target) => ({
     name: target.archive.name,
@@ -1144,7 +1149,7 @@ async function materializeSelection(selection, outputRoot, requestId,
     Object.assign(video, parseBinkHeader(await reader.read(0, 44), reader.size, video.name));
   }
   const cursorAsset = await writeOriginalCursorPack(
-    cursorSelection, outputRoot, requestId, progress);
+    cursorSelection, outputRoot, advance);
   return { archives, videos, cursorAsset };
 }
 
@@ -1161,14 +1166,12 @@ async function prepare(request, requestId) {
   const videoSelection = request.includeVideos === true
     ? resolveVideoCatalog() : { selected: [], totalBytes: 0 };
   const cursorSelection = resolveCursorCatalog();
-  const progress = {
-    completed: 0,
-    total: selection.totalBytes + videoSelection.totalBytes
-      + (cursorSelection.ready ? cursorSelection.totalBytes : 0),
-  };
+  const advance = createProgressReporter(requestId, "prepare",
+    selection.totalBytes + videoSelection.totalBytes
+      + (cursorSelection.ready ? cursorSelection.totalBytes : 0));
   try {
     const materialized = await materializeSelection(
-      selection, outputRoot, requestId, progress, videoSelection, cursorSelection);
+      selection, outputRoot, advance, videoSelection, cursorSelection);
     return {
       ...materialized,
       installed: installRoot ? materialized : null,
