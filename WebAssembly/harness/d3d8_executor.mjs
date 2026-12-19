@@ -21,6 +21,8 @@ import { resolveShaderTier } from "./shader-tier-config.mjs";
 //
 // env contract (createD3D8Executor):
 //   canvas          HTMLCanvasElement | OffscreenCanvas (required)
+//   presentationCanvas  visible HTML canvas when the page executor draws to a scratch canvas
+//   forwardGammaRamp    worker callback to deliver the owned ramp to the page
 //   gl              existing WebGL2 context for that canvas; if undefined the
 //                   executor creates one (worker path)
 //   s3tc            optional WEBGL_compressed_texture_s3tc handle (re-derived
@@ -1823,8 +1825,9 @@ function applyD3D8GammaTableFunction(node, ramp) {
 }
 
 function applyD3D8GammaFilter(ramps, enabled) {
+  const target = env.presentationCanvas ?? canvas;
   if (!enabled) {
-    canvas.style.filter = "";
+    target.style.filter = "";
     return "";
   }
   const nodes = ensureD3D8GammaFilterNodes();
@@ -1832,11 +1835,15 @@ function applyD3D8GammaFilter(ramps, enabled) {
   applyD3D8GammaTableFunction(nodes.green, ramps.green);
   applyD3D8GammaTableFunction(nodes.blue, ramps.blue);
   const cssFilter = `url(#${D3D8_GAMMA_FILTER_ID})`;
-  canvas.style.filter = cssFilter;
+  target.style.filter = cssFilter;
   return cssFilter;
 }
 
 function setD3D8GammaRamp(payload = {}) {
+  if (typeof document === "undefined") {
+    if (env.forwardGammaRamp) return env.forwardGammaRamp(payload);
+    throw new Error("D3D8 gamma presentation requires a page canvas");
+  }
   const red = copyD3D8GammaRampChannel(payload.red);
   const green = copyD3D8GammaRampChannel(payload.green);
   const blue = copyD3D8GammaRampChannel(payload.blue);
