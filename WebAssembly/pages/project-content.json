@@ -189,6 +189,7 @@
         "GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/W3DDisplayString.cpp",
         "WebAssembly/harness/d3d8_executor.mjs",
         "WebAssembly/harness/d3d8_shadow_indices_smoke.mjs",
+        "WebAssembly/harness/threaded_context_loss_smoke.mjs",
         "WebAssembly/harness/d3d8_dxt_cpu_fallback_unit.mjs",
         "WebAssembly/harness/d3d8_dxt_cpu_fallback_browser_smoke.mjs",
         "WebAssembly/harness/d3d8_sm1_transform_switch_smoke.mjs",
@@ -406,6 +407,10 @@
     {
       "problem": "Installation runs out of space",
       "answer": "Use browser site-storage controls and the launcher Game Library to inspect or remove old local data. Preserve wanted saves and replays first. Installation needs room for the validated archive set plus browser overhead, mods, user data, and cached movies."
+    },
+    {
+      "problem": "A message says the graphics context was lost",
+      "answer": "The browser has stopped the game's graphics renderer. Use the reload button at the top of the game to restart. You will lose unsaved progress. If this keeps happening, close other graphics-heavy tabs and try a smaller game resolution."
     },
     {
       "problem": "The game is slow or visually wrong",
