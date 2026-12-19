@@ -11,20 +11,24 @@ function CountingUint8Array(value, ...rest) {
   return new Uint8Array(value, ...rest);
 }
 
+let now = 0;
+const messages = [];
 const workerGlobal = {
   ZeroHArchiveSpecs: [],
-  postMessage() {},
+  postMessage(message) { messages.push(message); },
 };
 const context = vm.createContext({
   console,
   importScripts() {},
+  performance: { now: () => now },
   self: workerGlobal,
   TextDecoder,
   TextEncoder,
   Uint8Array: CountingUint8Array,
 });
 vm.runInContext(
-  `${workerSource}\nself.__validateBigReader = validateBigReader;`,
+  `${workerSource}\nself.__validateBigReader = validateBigReader;
+    self.__createProgressReporter = createProgressReporter;`,
   context,
   { filename: workerUrl.pathname },
 );
@@ -119,6 +123,47 @@ await assert.rejects(
   () => workerGlobal.__validateBigReader(readerFor(overlapping), "overlapping entry"),
   /overlaps the directory/,
 );
+
+// Force short reads across both the fixed entry header and the path terminator.
+const split = makeArchive(4);
+const partial = readerFor(split.archive);
+const read = partial.read;
+partial.read = (start, length) => read(start, start === 0 ? length : Math.min(length, 7));
+const validated = await workerGlobal.__validateBigReader(partial, "short reads", [split.requiredPath]);
+assert.equal(validated.entryCount, 4);
+split.archive[split.archive.length - 1] = 65;
+await assert.rejects(
+  () => workerGlobal.__validateBigReader(partial, "truncated directory"),
+  /has no terminator/,
+);
+
+// A fast scan should deliver its first and final updates before the result.
+// The next request must have its own budget even at the same clock reading.
+const files = Array.from({ length: 10_000 }, (_, i) => ({ path: `misc/${i}.txt`, file: { size: 1 } }));
+for (const requestId of [1, 2]) {
+  messages.length = 0;
+  await workerGlobal.onmessage({ data: { kind: "scan", files, requestId } });
+  assert.ok(messages.every((message) => message.requestId === requestId));
+  assert.equal(messages.at(-1).kind, "result");
+  assert.equal(messages.at(-1).result.filesScanned, files.length);
+  assert.equal(messages.length, 3, "one short scan should send two updates and its result");
+  assert.equal(messages[0].completed, 1);
+  assert.equal(messages[1].completed, files.length);
+  assert.equal(messages[1].total, files.length);
+}
+
+messages.length = 0;
+const advance = workerGlobal.__createProgressReporter(3, "prepare", 4096);
+advance("first", 512);
+now = 49;
+advance("second", 512);
+now = 50;
+advance("third", 1024);
+advance("last", 2048);
+assert.deepEqual(messages.map(({ detail, completed }) => [detail, completed]), [
+  ["first", 512], ["third", 2048], ["last", 4096],
+]);
+assert.ok(messages.every(({ phase, total }) => phase === "prepare" && total === 4096));
 
 console.log(JSON.stringify({
   ok: true,
