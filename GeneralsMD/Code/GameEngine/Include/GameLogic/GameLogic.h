@@ -431,18 +431,9 @@ inline UnsignedShort GameLogic::getSuperweaponRestriction() const { return m_sup
 
 inline Object* GameLogic::findObjectByID( ObjectID id )
 {
-	if( id == INVALID_ID )
-		return NULL;
-
-//	ObjectPtrHash::iterator it = m_objHash.find(id);
-//	if (it == m_objHash.end())
-//		return NULL;
-//	
-//	return (*it).second;
-	if( (Int)id < m_objVector.size() )
-		return m_objVector[(Int)id];
-
-	return NULL;
+	// Slot zero is reserved and never populated by the lookup table writer.
+	const ObjectPtrVector::size_type index = static_cast<ObjectPtrVector::size_type>(id);
+	return index < m_objVector.size() ? m_objVector[index] : NULL;
 }
 
 

@@ -202,10 +202,19 @@ async function waitForPlayableGame(page, label) {
   for (let attempt = 0; attempt < 120; attempt += 1) {
     last = await rpc(page, "queryDrawables");
     const drawables = last?.drawables?.drawables ?? [];
-    if (last?.ok === true && drawables.length > 0) return last;
+    if (last?.ok === true && drawables.length > 0) {
+      assertLookupTables(last.drawables.stats, label);
+      return last;
+    }
     await page.waitForTimeout(1000);
   }
   throw new Error(`${label} did not expose playable drawables: ${JSON.stringify(summarizeDrawables(last))}`);
+}
+
+function assertLookupTables(stats, label) {
+  expect(stats?.total > stats?.noObject && stats.invalidIDsNull === true
+      && stats.drawableLookupMismatches === 0 && stats.objectLookupMismatches === 0,
+    `${label} has inconsistent object or drawable ID lookups`, stats);
 }
 
 function summarizeDrawables(result) {
@@ -237,6 +246,7 @@ async function waitForRestoredGameState(page, label, expectedState) {
         && state.localPlayerIndex === expectedState.localPlayerIndex
         && state.localOwned === expectedState.localOwned
         && state.all === expectedState.all) {
+      assertLookupTables(state.stats, label);
       return last;
     }
     await page.waitForTimeout(1000);
@@ -630,6 +640,7 @@ async function main() {
   const server = await startStaticServer({ root: wasmRoot, port: 0, host: "0.0.0.0" });
   log(`ephemeral harness server: ${server.url}`);
   const browser = await chromium.launchPersistentContext(profileDir, {
+    executablePath: process.env.CHROME_PATH || undefined,
     viewport: { width: 1280, height: 800 },
     args: ["--autoplay-policy=no-user-gesture-required", ...browserArgs],
   });

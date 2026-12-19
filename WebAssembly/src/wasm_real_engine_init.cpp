@@ -7825,6 +7825,8 @@ extern "C" EMSCRIPTEN_KEEPALIVE const char *cnc_port_query_drawables()
 
 	// Filter counters for diagnostics
 	int totalDrawables = 0;
+	int drawableLookupMismatches = 0;
+	int objectLookupMismatches = 0;
 	int noObject = 0;
 	int notOwned = 0;
 	int offScreen = 0;
@@ -7854,13 +7856,16 @@ extern "C" EMSCRIPTEN_KEEPALIVE const char *cnc_port_query_drawables()
 
 	for (Drawable *d = TheGameClient->firstDrawable(); d; d = d->getNextDrawable()) {
 		totalDrawables++;
-		if (d == nullptr) {
-			continue;
+		if (TheGameClient->findDrawableByID(d->getID()) != d) {
+			++drawableLookupMismatches;
 		}
 		Object *obj = d->getObject();
 		if (obj == nullptr) {
 			noObject++;
 			continue;
+		}
+		if (TheGameLogic == nullptr || TheGameLogic->findObjectByID(obj->getID()) != obj) {
+			++objectLookupMismatches;
 		}
 
 		// Defensive: guard against corrupted objects mid-game (destroyed/invalidating)
@@ -8019,6 +8024,19 @@ extern "C" EMSCRIPTEN_KEEPALIVE const char *cnc_port_query_drawables()
 	json += all_json;
 	json += "]";
 	json += ",\"stats\":{\"total\":" + std::to_string(totalDrawables);
+	// The diagnostic walk above checks the live entries. Include reserved,
+	// negative and out-of-range keys even when a snapshot restored no units.
+	const bool invalidIDsNull = TheGameLogic != nullptr
+		&& !TheGameLogic->findObjectByID(INVALID_ID)
+		&& !TheGameClient->findDrawableByID(INVALID_DRAWABLE_ID)
+		&& !TheGameLogic->findObjectByID(static_cast<ObjectID>(-1))
+		&& !TheGameClient->findDrawableByID(static_cast<DrawableID>(-1))
+		&& !TheGameLogic->findObjectByID(FORCE_OBJECTID_TO_LONG_SIZE)
+		&& !TheGameClient->findDrawableByID(FORCE_DRAWABLEID_TO_LONG_SIZE);
+	json += ",\"invalidIDsNull\":";
+	json += invalidIDsNull ? "true" : "false";
+	json += ",\"drawableLookupMismatches\":" + std::to_string(drawableLookupMismatches);
+	json += ",\"objectLookupMismatches\":" + std::to_string(objectLookupMismatches);
 	json += ",\"noObject\":" + std::to_string(noObject);
 	json += ",\"allKept\":" + std::to_string(allKept);
 	json += ",\"notOwned\":" + std::to_string(notOwned);
