@@ -408,6 +408,14 @@ try {
     window.CnCPort.state.browserCursor?.source === "game_ani_cursor_css");
   const settingsShot = join(shotDir, "game-display-deep-link.png");
   await page.screenshot({ path: settingsShot });
+  await page.locator("#privacyTab").click();
+  await page.locator("#privacyPanel").waitFor({ state: "visible" });
+  assert.match(await page.locator("#privacyPanel .settings-intro").innerText(), /on by default/i);
+  assert.equal(await page.locator("#analyticsConsentToggle").isChecked(), false,
+    "the saved opt-out must override the production default");
+  const privacyShot = join(shotDir, "privacy-settings.png");
+  await page.screenshot({ path: privacyShot });
+  await page.locator("#gameTab").click();
 
   const presentation = await page.evaluate(async () => {
     const width = 320;
@@ -673,6 +681,7 @@ try {
       aboutBuildShot,
       videoOptionShot,
       settingsShot,
+      privacyShot,
       derivedShot,
       mobileOnboardingShot,
       mobileShot,
