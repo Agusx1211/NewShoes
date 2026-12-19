@@ -107,27 +107,33 @@ int collected_count(CullSystem &system)
 
 int main()
 {
-	struct FloorCase
+	struct ConversionCase
 	{
 		float Input;
-		int Expected;
+		int Floor;
+		int Chop;
 	};
-	const FloorCase floor_cases[] = {
-		{ 0.0f, 0 },
-		{ 0.25f, 0 },
-		{ -0.25f, -1 },
-		{ 1.0f, 1 },
-		{ -1.0f, -1 },
-		{ 1.25f, 1 },
-		{ -1.25f, -2 },
-		{ 65534.5f, 65534 },
-		{ 65535.0f, 65535 },
+	const ConversionCase conversion_cases[] = {
+		{ 0.0f, 0, 0 },
+		{ -0.0f, 0, 0 },
+		{ 0.25f, 0, 0 },
+		{ -0.25f, -1, 0 },
+		{ 1.0f, 1, 1 },
+		{ -1.0f, -1, -1 },
+		{ 1.25f, 1, 1 },
+		{ -1.25f, -2, -1 },
+		{ 254.875f, 254, 254 },
+		{ 255.0f, 255, 255 },
+		{ 65534.5f, 65534, 65534 },
+		{ 65535.0f, 65535, 65535 },
 	};
-	for (const FloorCase &floor_case : floor_cases) {
-		volatile float runtime_input = floor_case.Input;
+	for (const ConversionCase &test : conversion_cases) {
+		volatile float runtime_input = test.Input;
 		const float input = runtime_input;
-		if (!expect(WWMath::Float_To_Int_Floor(input) == floor_case.Expected,
-				"WWMath floor conversion mismatch")) {
+		if (!expect(WWMath::Float_To_Int_Floor(input) == test.Floor,
+				"WWMath floor conversion mismatch") ||
+			!expect(WWMath::Float_To_Int_Chop(input) == test.Chop,
+				"WWMath truncation mismatch")) {
 			return 1;
 		}
 	}
@@ -420,7 +426,7 @@ int main()
 	}
 
 	std::cout << "{\"ok\":true,\"library\":\"WWMath\","
-		"\"compiled\":\"floor conversion, core geometry, collision, Matrix3D, vector processor, culling, ODE, randomizers\","
+		"\"compiled\":\"floor and truncation conversions, core geometry, collision, Matrix3D, vector processor, culling, ODE, randomizers\","
 		"\"source\":\"GeneralsMD original\"}\n";
 	return 0;
 }
