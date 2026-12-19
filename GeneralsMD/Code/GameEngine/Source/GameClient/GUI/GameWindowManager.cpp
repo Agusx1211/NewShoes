@@ -2222,7 +2222,10 @@ GameWindow *GameWindowManager::gogoGadgetListBox( GameWindow *parent,
 	// select list boxes etc.
 	//
 	Int length = listboxData->listLength;
-	listboxData->listLength = 0;  // hacky!
+	listboxData->listLength = 0;
+	listboxData->endPos = listboxData->insertPos = 0;
+	listboxData->listData = NULL;
+	listboxData->selections = NULL;
 	GadgetListBoxSetListLength( listbox, length );
 
 	// store display height
@@ -2251,7 +2254,7 @@ GameWindow *GameWindowManager::gogoGadgetListBox( GameWindow *parent,
 	//
 	if( listboxData->columns == 1 )
 	{
-		listboxData->columnWidth = NEW Int;
+		listboxData->columnWidth = NEW Int[1];
 		listboxData->columnWidth[0] = width;
 		if( listboxData->slider )
 		{
