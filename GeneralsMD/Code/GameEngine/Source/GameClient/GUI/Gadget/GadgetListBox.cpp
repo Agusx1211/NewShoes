@@ -49,6 +49,8 @@
 // USER INCLUDES //////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
 
+#include <limits.h>
+
 #include "Common/AudioEventRTS.h"
 #include "Common/Language.h"
 #include "Common/Debug.h"
@@ -184,13 +186,10 @@ static Int getListboxTopEntry( ListboxData *list )
 	Int entry;
 
 	// determin which entry is at the top of the display area
-	for( entry=0; ; entry++ )
+	for( entry=0; entry < list->endPos; entry++ )
 	{
 		if( list->listData[entry].listHeight > list->displayPos )
 			return entry;
-
-		if( entry >= list->endPos )
-			return 0;
 	}
 
 	return 0;
@@ -203,7 +202,7 @@ static Int getListboxBottomEntry( ListboxData *list )
 	Int entry;
 
 	// determin which entry is at the top of the display area
-	for( entry=list->endPos - 1; ; entry-- )
+	for( entry=list->endPos - 1; entry >= 0; entry-- )
 	{
 		if( list->listData[entry].listHeight == list->displayPos + list->displayHeight )
 			return entry;
@@ -211,8 +210,6 @@ static Int getListboxBottomEntry( ListboxData *list )
 			return entry + 1;
 		if( list->listData[entry].listHeight < list->displayPos + list->displayHeight)
 			return entry;
-		if( entry < 0 )
-			return 0;
 	}
 
 	return 0;
@@ -224,11 +221,51 @@ static Int getListboxBottomEntry( ListboxData *list )
 //=============================================================================
 static void removeSelection( ListboxData *list, Int i )
 {
-	memcpy( &list->selections[i], &list->selections[(i+1)],
-						((list->listLength - i) * sizeof(Int)) );
+	// The allocation includes the terminator after the last selectable row.
+	memmove(list->selections + i, list->selections + i + 1, (list->listLength - i) * sizeof(Int));
+}
 
-	// put -1 at end of list just for safety
-	list->selections[(list->listLength - 1)] = -1;
+static void releaseRow(ListEntryRow &row, Int columns)
+{
+	if (!row.cell)
+		return;
+	for (Int i = 0; i < columns; ++i)
+	{
+		ListEntryCell &cell = row.cell[i];
+		if (cell.cellType == LISTBOX_TEXT && cell.data)
+			TheDisplayStringManager->freeDisplayString((DisplayString *)cell.data);
+	}
+	delete[] row.cell;
+	row.cell = NULL;
+}
+
+// Delete and auto-purge share ownership rules. Each live row owns its cells
+// exactly once, and the unused tail must be empty before a later append.
+static void eraseRows(ListboxData *list, Int first, Int count)
+{
+	const Int after = first + count;
+	for (Int i = first; i < after; ++i)
+		releaseRow(list->listData[i], list->columns);
+	memmove(list->listData + first, list->listData + after, (list->endPos - after) * sizeof(ListEntryRow));
+	list->endPos -= count;
+	list->insertPos = list->endPos;
+	memset(list->listData + list->endPos, 0, count * sizeof(ListEntryRow));
+
+	if (list->multiSelect)
+	{
+		Int kept = 0;
+		for (Int i = 0; list->selections[i] >= 0; ++i)
+		{
+			const Int row = list->selections[i];
+			if (row < first || row >= after)
+				list->selections[kept++] = row < first ? row : row - count;
+		}
+		list->selections[kept] = -1;
+	}
+	else if (list->selectPos >= first)
+	{
+		list->selectPos = list->selectPos < after ? -1 : list->selectPos - count;
+	}
 }
 
 // adjustDisplay ==============================================================
@@ -342,12 +379,12 @@ static void computeTotalHeight( GameWindow *window )
 /** Add Images to position and column. Row and Column are both based from starting
 		Position 0 */
 //=============================================================================
-static Int addImageEntry( const Image *image, Color color, Int row, Int column, GameWindow *window, Bool overwrite, Int width, Int height )
+static Int addImageEntry( const Image *image, Color color, Int row, Int column, GameWindow *window, Int width, Int height )
 {
 //	WinInstanceData *instData = window->winGetInstanceData();
 	ListboxData *list = (ListboxData *)window->winGetUserData();
 
-	if( column >= list->columns  || row >= list->listLength )
+	if (column < -1 || column >= list->columns || row < -1 || row >= list->listLength)
 	{
 		DEBUG_ASSERTCRASH(false, ("Tried to add Image to Listbox at invalid position"));
 		return -1;
@@ -372,10 +409,9 @@ static Int addImageEntry( const Image *image, Color color, Int row, Int column, 
 		memset(listRow->cell,0,list->columns * sizeof(ListEntryCell));
 	}
 	// if we're copying over strings, then lets first deallocate them.
-	if(listRow->cell[column].cellType == LISTBOX_TEXT)
+	if (listRow->cell[column].cellType == LISTBOX_TEXT && listRow->cell[column].data)
 	{
 		TheDisplayStringManager->freeDisplayString((DisplayString *)listRow->cell[column].data);
-
 	}
 	//add Image to selected row/cell
 	listRow->cell[column].cellType = LISTBOX_IMAGE;
@@ -391,16 +427,10 @@ static Int addImageEntry( const Image *image, Color color, Int row, Int column, 
 }// static Int addImageEntry( Image image, Int column, GameWindow *window)
 
 // startingRow will get moved to startingRow+1, etc.  This assumes there is space!!!!!
-static Int moveRowsDown(ListboxData *list, Int startingRow)
+static void moveRowsDown(ListboxData *list, Int startingRow)
 {
-	//
-	// copy the cells down
-	//
-	Int copyLen = (list->endPos - startingRow) * sizeof(ListEntryRow);
-	char *buf = NEW char[copyLen];
-	memcpy(buf, list->listData + startingRow, copyLen);
-	memcpy(list->listData + startingRow + 1, buf, copyLen );
-	delete buf;
+	memmove(list->listData + startingRow + 1, list->listData + startingRow,
+		(list->endPos - startingRow) * sizeof(ListEntryRow));
 
 	list->endPos ++;
 	list->insertPos = list->endPos;
@@ -429,14 +459,6 @@ static Int moveRowsDown(ListboxData *list, Int startingRow)
 			list->selectPos++;
 	}
 
-	/*
-	if( list->displayPos > 0 )
-		adjustDisplay( window, (-1 * mData1), TRUE );
-
-	computeTotalHeight( window );
-	*/
-
-	return 1;
 }
 
 // addEntry ===================================================================
@@ -450,7 +472,7 @@ static Int addEntry( UnicodeString *string, Int color, Int row, Int column, Game
 	DisplayString *displayString;
 	
 	// make sure our params are good
-	if( column >= list->columns  || row >= list->listLength )
+	if (column < -1 || column >= list->columns || row < -1 || row >= list->listLength)
 	{
 		DEBUG_ASSERTCRASH(false, ("Tried to add text to Listbox at invalid position"));
 		return -1;
@@ -471,7 +493,6 @@ static Int addEntry( UnicodeString *string, Int color, Int row, Int column, Game
 	Int rowsAdded = 0;
 
 	ListEntryRow *listRow = &list->listData[row];
-	// Here I've decided to just overright what's in the row, if that's not what we want, change it here
 	// Check and see if we have allocated cells for that row yet, if not, allocate them
 	if(!listRow->cell)
 	{
@@ -479,16 +500,10 @@ static Int addEntry( UnicodeString *string, Int color, Int row, Int column, Game
 		memset(listRow->cell,0,list->columns * sizeof(ListEntryCell));
 		rowsAdded = 1;
 	}
-	else if (!overwrite)
-	{
-		// Shove things down
-		moveRowsDown(list, row);
-		listRow->cell = NEW ListEntryCell[list->columns];
-		memset(listRow->cell,0,list->columns * sizeof(ListEntryCell));
-		rowsAdded = 1;
-	}
 	
-	//add Image to selected row/cell
+	// Images are borrowed. A replacement text cell needs its own display string.
+	if (listRow->cell[column].cellType == LISTBOX_IMAGE)
+		listRow->cell[column].data = NULL;
 	listRow->cell[column].cellType = LISTBOX_TEXT;
 
 	// assign the color to the list data element
@@ -1071,7 +1086,7 @@ WindowMsgHandledType GadgetListBoxMultiInput( GameWindow *window, UnsignedInt ms
 				i++;
 			}
 
-			if( removed == FALSE )
+			if (!removed && selectPos >= 0 && i < list->listLength)
 			{
 				list->selections[ i] = selectPos;
 				list->selections[ i + 1 ] = -1;
@@ -1288,7 +1303,8 @@ WindowMsgHandledType GadgetListBoxSystem( GameWindow *window, UnsignedInt msg,
 			pos = (ICoord2D *)mData1;
 			TextAndColor *tAndC = (TextAndColor *)mData2;
 
-			if(pos->x >= list->columns || pos->y >= list->listLength || 
+			if (pos->x < 0 || pos->x >= list->columns || pos->y < 0 || pos->y >= list->endPos ||
+					!list->listData[pos->y].cell || !list->listData[pos->y].cell[pos->x].data ||
 					list->listData[pos->y].cell[pos->x].cellType != LISTBOX_TEXT)
 			{
 				tAndC->string = UnicodeString::TheEmptyString;
@@ -1345,35 +1361,9 @@ WindowMsgHandledType GadgetListBoxSystem( GameWindow *window, UnsignedInt msg,
 		case GLM_DEL_ALL:
 		{
 
-			//
-			// Reset the listbox by freeing all the display string stuff and setting
-			// everything else to zero
-			//
-			// Loop through and destroy any display strings we've allocated that aren't used
-			for( Int i = 0; i < list->listLength; i++ )
-			{
-				// Loop though 
-				ListEntryCell *cells = list->listData[i].cell;
-				for (int j = list->columns - 1; j >=0; j-- )
-				{			
-					if(!cells)
-						break;
-					if( cells[j].cellType == LISTBOX_TEXT )
-					{
-						if ( cells[j].data )
-						{
-							TheDisplayStringManager->freeDisplayString((DisplayString *) cells[j].data );	
-						}
-					}
-					
-					cells[j].userData = NULL;
-					cells[j].data = NULL;
-				}
-				delete(list->listData[i].cell);
-				list->listData[i].cell = NULL;
-			}
-			//zero out the header structure
-			memset(list->listData,0,list->listLength * sizeof(ListEntryRow));
+			for (Int i = 0; i < list->endPos; ++i)
+				releaseRow(list->listData[i], list->columns);
+			memset(list->listData, 0, list->endPos * sizeof(ListEntryRow));
 
 			if( mData1 != GP_DONT_UPDATE )
 			{
@@ -1398,54 +1388,9 @@ WindowMsgHandledType GadgetListBoxSystem( GameWindow *window, UnsignedInt msg,
 		// ------------------------------------------------------------------------
 		case GLM_DEL_ENTRY:
 		{
-			Int i;
-
-			if( list->endPos <= (Int)mData1 )
+			if ((Int)mData1 < 0 || (Int)mData1 >= list->endPos)
 				break;
-
-			ListEntryCell *cells = list->listData[mData1].cell;
-			if(cells)
-				for( i = 0; i <= list->columns; i ++ )
-				{
-					if( cells[i].cellType == LISTBOX_TEXT && cells[i].data )
-						TheDisplayStringManager->freeDisplayString((DisplayString *) cells[i].data );	
-					cells[i].data = NULL;		
-					cells[i].userData = NULL;
-				}
-			
-			delete [](list->listData[mData1].cell);
-
-			memcpy( &list->listData[mData1], &list->listData[(mData1+1)],
-							(list->endPos - mData1 - 1) * sizeof(ListEntryRow) );
-
-			list->endPos--;
-			list->insertPos = list->endPos;
-
-			if( list->multiSelect )
-			{
-				i = 0;
-
-				while( list->selections[i] >= 0 )
-				{
-					if( (Int)mData1 < list->selections[i] )
-						list->selections[i]--;
-					else if ( (Int)mData1 == list->selections[i] )
-					{
-						removeSelection( list, i );
-						i--;									// compensate for lost entry
-					}
-
-					i++;
-				}
-			}
-			else
-			{
-				if( (Int)mData1 < list->selectPos )
-					list->selectPos--;
-				else if ( (Int)mData1 == list->selectPos )
-					list->selectPos = -1;
-			}
-
+			eraseRows(list, (Int)mData1, 1);
 			computeTotalHeight( window );
 			break;
 
@@ -1454,101 +1399,56 @@ WindowMsgHandledType GadgetListBoxSystem( GameWindow *window, UnsignedInt msg,
 		// ------------------------------------------------------------------------
 		case GLM_ADD_ENTRY:
 		{
-			Bool success = TRUE;
-			Int addedIndex = -1;			
 			AddMessageStruct *addInfo = (AddMessageStruct*)mData1;
-			if (addInfo->row >= list->insertPos)
-				addInfo->row = -1;
+			if (!addInfo || list->listLength <= 0 || addInfo->row < -1 ||
+				addInfo->column < -1 || addInfo->column >= list->columns ||
+				(addInfo->type != LISTBOX_TEXT && addInfo->type != LISTBOX_IMAGE))
+				return (WindowMsgHandledType)-1;
 
-			Int row = addInfo->row;
-			// Special case, we're just appending and we've reached the end. 
-			if( addInfo->row == -1 && list->insertPos == list->listLength ) 
+			if ((addInfo->row == -1 || addInfo->row >= list->endPos || !addInfo->overwrite)
+				&& list->endPos == list->listLength)
 			{
-				row = list->insertPos;
-				// Check to see if we've filled our buffer and need to scroll the window
-				if( list->insertPos == list->listLength )
-				{
-					if( list->autoPurge )
-						TheWindowManager->winSendSystemMsg( window, GLM_SCROLL_BUFFER, 1, 0 );
-					else
-						success = FALSE;
-				}
-			}
-			else if (addInfo->row != -1 && !addInfo->overwrite && list->insertPos == list->listLength)
-			{
-				// We're inserting into the middle with no space - see if we can scroll the window
-				if( list->autoPurge )
-					TheWindowManager->winSendSystemMsg( window, GLM_SCROLL_BUFFER, 1, 0 );
-				else
-					success = FALSE;
+				if (!list->autoPurge)
+					return (WindowMsgHandledType)-1;
+				TheWindowManager->winSendSystemMsg(window, GLM_SCROLL_BUFFER, 1, 0);
 			}
 
-			if(success)
+			// Purging changes the insertion point. Resolve an append against
+			// the remaining rows and use the actual index for scrolling.
+			const Int row = addInfo->row >= list->endPos ? -1 : addInfo->row;
+			if (row >= 0 && !addInfo->overwrite)
+				moveRowsDown(list, row);
+			const Int addedIndex = addInfo->type == LISTBOX_TEXT
+				? addEntry((UnicodeString *)addInfo->data, mData2, row, addInfo->column, window, addInfo->overwrite)
+				: addImageEntry((const Image *)addInfo->data, mData2, row, addInfo->column, window,
+					addInfo->width, addInfo->height);
+			if (addedIndex < 0)
+				return (WindowMsgHandledType)addedIndex;
+
+			if (list->autoScroll)
 			{
-				if( addInfo->type == LISTBOX_TEXT )
+				while (list->listData[addedIndex].listHeight >= list->displayPos + list->displayHeight)
 				{
-					addedIndex = addEntry( (UnicodeString *)addInfo->data, mData2, addInfo->row, addInfo->column, window, addInfo->overwrite );
+					const Int previous = list->displayPos;
+					adjustDisplay(window, 1, TRUE);
+					if (list->displayPos <= previous)
+						break; // The row may be taller than the viewport.
 				}
-				else if ( addInfo->type == LISTBOX_IMAGE )
-				{
-					addedIndex = addImageEntry( (const Image *)addInfo->data, mData2, addInfo->row, addInfo->column, window, addInfo->overwrite,addInfo->width, addInfo->height );
-				}
-				else
-					success = FALSE;
 			}
 
-			if( success ) 
+			if (list->multiSelect)
 			{
-
-				if( list->autoScroll )
+				for (Int i = 0; list->selections[i] >= 0; ++i)
 				{
-
-					while( TRUE )
+					if (list->selections[i] == addedIndex)
 					{
-						// If off bottom of screen, scroll and try again.
-						// we use -1 because insertPos was increased in addEntry
-						if( row == -1 )
-						{
-							if( list->listData[(list->insertPos - 1)].listHeight >= 
-									(list->displayPos + list->displayHeight) )
-								adjustDisplay( window, 1, TRUE );
-							else
-								break;
-						}
-						else 
-						{
-							if( list->listData[( row )].listHeight >= 
-									(list->displayPos + list->displayHeight) )
-								adjustDisplay( window, 1, TRUE );
-							else
-								break;
-						}
+						removeSelection(list, i);
+						break;
 					}
-
 				}
-
-				if( list->multiSelect )
-				{
-					Int i = 0;
-
-					while( list->selections[i] >= 0 )
-					{
-
-						if( (row = list->selections[i]) != 0 )
-							list->selections[i] = -1;
-
-						i++;
-
-					}  // end while
-
-				}  // end if
-				else
-				{
-					if( row == list->selectPos )
-						list->selectPos = -1;
-				}
-
-			}  // end success
+			}
+			else if (addedIndex == list->selectPos)
+				list->selectPos = -1;
 
 			return((WindowMsgHandledType) addedIndex );
 			
@@ -1572,7 +1472,7 @@ WindowMsgHandledType GadgetListBoxSystem( GameWindow *window, UnsignedInt msg,
 			}
 
 			// if there is no cells we shouldn't be selecting this entry
-			if( !list->listData[ mData1 ].cell )
+			if (mData1 >= (WindowMsgData)list->endPos || !list->listData[mData1].cell)
 				break;
 
 			if( list->multiSelect )
@@ -1592,7 +1492,7 @@ WindowMsgHandledType GadgetListBoxSystem( GameWindow *window, UnsignedInt msg,
 					i++;
 				}
 
-				if( removed == FALSE )
+				if (!removed && i < list->listLength)
 				{
 					list->selections[i] = (Int)mData1;
 					list->selections[i+1] = -1;
@@ -1614,7 +1514,7 @@ WindowMsgHandledType GadgetListBoxSystem( GameWindow *window, UnsignedInt msg,
 			Int selectCount = (Int)mData2;
 			DEBUG_ASSERTCRASH( list->multiSelect || selectCount == 1, ("Bad selection size"));
 
-			if( selectList[0] < 0 || list->listLength <= selectList[0] )
+			if (!selectList || selectCount <= 0 || selectList[0] < 0 || list->endPos <= selectList[0])
 			{
 
 				if( list->multiSelect )
@@ -1638,7 +1538,7 @@ WindowMsgHandledType GadgetListBoxSystem( GameWindow *window, UnsignedInt msg,
 				for (; i<selectCount && i<list->endPos; ++i)
 				{
 					// don't select off the end
-					if (list->listLength <= selectList[i])
+					if (selectList[i] < 0 || list->endPos <= selectList[i])
 					{
 						break;
 					}
@@ -1705,81 +1605,9 @@ WindowMsgHandledType GadgetListBoxSystem( GameWindow *window, UnsignedInt msg,
 		case GLM_SCROLL_BUFFER:
 		{
 
-			if( list->endPos < (Int)mData1 )
+			if ((Int)mData1 <= 0 || (Int)mData1 > list->endPos)
 				break;
-
-			//
-			// scroll buffer literally scrolls the entire list data buffer
-			// up one entry, effectively removing the top entry.  
-			//
-			
-			//
-			// Loop through and remove all the entries from the top up until we reach
-			// the position mData1 contains
-			//
-			ListEntryCell *cells = NULL;
-			for (Int i = 0; i < (Int)mData1; i++)
-			{
-				cells = list->listData[i].cell;
-				
-				if(cells)
-					for( Int j = 0; j < list->columns; j++ )
-					{
-						if( cells[j].cellType == LISTBOX_TEXT && cells[j].data )
-							TheDisplayStringManager->freeDisplayString((DisplayString *) cells[j].data );	
-//						if (cells[i].userData)
-//							free(cells[i].userData);
-						cells[j].data = NULL;		
-						cells[j].userData = NULL;
-						cells[j].color = 0;
-						cells[j].cellType = 0;
-					}
-				
-				delete(list->listData[i].cell);
-				list->listData[i].cell = NULL;
-			}
-
-			
-			//
-			// copy the cells up 
-			//
-			memcpy(list->listData, &list->listData[mData1],
-						(list->endPos - mData1) * sizeof(ListEntryRow) );
-
-			list->endPos -= mData1;
-			list->insertPos = list->endPos;
-
-			//
-			// remove the display or links to images after the shift
-			//
-			for(Int i = 0; i < (Int)mData1; i ++)
-			{
-				list->listData[list->endPos + i].cell = NULL;
-			}
-
-
-			if( list->multiSelect )
-			{
-				Int i = 0;
-
-				while( list->selections[i] >= 0 )
-				{
-					if( (Int)mData1 >= list->selections[i] )
-						list->selections[i] -= (Int)mData1;
-					else
-					{
-						removeSelection( list, i );
-						i--;									// compensate for lost entry
-					}
-
-					i++;
-				}
-			}
-			else
-			{
-				if( list->selectPos > 0 )
-					list->selectPos -= mData1;
-			}
+			eraseRows(list, 0, (Int)mData1);
 
 			if( list->displayPos > 0 )
 				adjustDisplay( window, (-1 * mData1), TRUE );
@@ -1922,7 +1750,7 @@ WindowMsgHandledType GadgetListBoxSystem( GameWindow *window, UnsignedInt msg,
 		case GLM_UPDATE_DISPLAY:
 		{
 
-			if( mData1 > 0 )
+			if (mData1 > 0 && mData1 <= (WindowMsgData)list->endPos)
 				// set the display to the top of a specific entry
 				// which is the previous listHeight + 1
 				list->displayPos = list->listData[(mData1 - 1)].listHeight + 1;
@@ -1941,36 +1769,9 @@ WindowMsgHandledType GadgetListBoxSystem( GameWindow *window, UnsignedInt msg,
 		// ------------------------------------------------------------------------
 		case GWM_DESTROY:
 		{
-			Int i;
+			for (Int i = 0; i < list->endPos; ++i)
+				releaseRow(list->listData[i], list->columns);
 
-			// Loop through and destroy any display strings we've allocated 
-			for( i = 0; i < list->listLength; i++ )
-			{
-				//We're now onto a row of cells we are not using anymore Pull off the cells and loop through them
-				ListEntryCell *cells = list->listData[i].cell;
-				for (int j = list->columns - 1; j >=0; j-- )
-				{			
-					if(!cells)
-						break;
-					if( cells[j].cellType == LISTBOX_TEXT )
-					{
-						// If we can delete the stuff that won't be showing up in the new listData struture
-						if ( cells[j].data )
-						{
-							TheDisplayStringManager->freeDisplayString((DisplayString *) cells[j].data );	
-						}
-					}
-//					if ( cells[j].userData ) 
-//						free(cells[j].userData);
-					
-					// Null out the data pointers so they're not destroyed when we free up this listdata
-					cells[j].userData = NULL;
-					cells[j].data = NULL;
-				}
-				delete[](list->listData[i].cell);
-				list->listData[i].cell = NULL;
-			}
-	
 			delete[]( list->listData );
 			if( list->columnWidth	)
 				delete[]( list->columnWidth );
@@ -2028,7 +1829,7 @@ WindowMsgHandledType GadgetListBoxSystem( GameWindow *window, UnsignedInt msg,
 			void *data = (void *)mData2;
 			pos = (ICoord2D *)mData1;
 			
-			if (pos->y >= 0 && pos->y < list->endPos && list->listData[pos->y].cell)
+			if (pos->x >= 0 && pos->x < list->columns && pos->y >= 0 && pos->y < list->endPos && list->listData[pos->y].cell)
 				list->listData[pos->y].cell[pos->x].userData = data;
 
 			break;
@@ -2040,7 +1841,7 @@ WindowMsgHandledType GadgetListBoxSystem( GameWindow *window, UnsignedInt msg,
 			void **data = (void **)mData2;
 
 			*data = NULL;  // initialize to NULL			
-			if (pos->y >= 0 && pos->y < list->endPos && list->listData[pos->y].cell)
+			if (pos->x >= 0 && pos->x < list->columns && pos->y >= 0 && pos->y < list->endPos && list->listData[pos->y].cell)
 				*data = list->listData[pos->y].cell[pos->x].userData;
 
 			break;
@@ -2221,7 +2022,7 @@ Int GadgetListBoxAddEntryText( GameWindow *listbox,
 	ListboxData *listData = (ListboxData *)listbox->winGetUserData();
 	Bool wasFull = (listData->listLength <= listData->endPos);
 	Int newEntryOffset = (wasFull)?0:1;
-	Int oldBottomIndex = GadgetListBoxGetBottomVisibleEntry(listbox);
+	Int oldBottomIndex = listData->scrollIfAtEnd ? GadgetListBoxGetBottomVisibleEntry(listbox) : -1;
 
 	/// @TODO: Don't do this type cast!
 	index = (Int) TheWindowManager->winSendSystemMsg( listbox, GLM_ADD_ENTRY, (WindowMsgData)&addInfo, color );
@@ -2425,21 +2226,10 @@ void GadgetListBoxAddMultiSelect( GameWindow *listbox )
 	ListboxData *listboxData = (ListboxData *)listbox->winGetUserData();
 
 	DEBUG_ASSERTCRASH(listboxData && listboxData->selections == NULL, ("selections is not NULL"));
-	listboxData->selections = NEW Int [listboxData->listLength];
-	DEBUG_LOG(( "Enable list box multi select: listLength (select) = %d * %d = %d bytes;\n",
-					 listboxData->listLength, sizeof(Int), 
-					 listboxData->listLength *sizeof(Int) ));
-
-	if( listboxData->selections == NULL )
-	{
-
-		delete( listboxData->listData );
+	listboxData->selections = NEW Int[listboxData->listLength + 1];
+	if (!listboxData->selections)
 		return;
-
-	}  // end if
-
-	memset( listboxData->selections, -1,
-		      listboxData->listLength * sizeof(Int) );
+	memset(listboxData->selections, -1, (listboxData->listLength + 1) * sizeof(Int));
 
 	// set mutliselect flag
 	listboxData->multiSelect = TRUE;
@@ -2459,7 +2249,7 @@ void GadgetListBoxRemoveMultiSelect( GameWindow *listbox )
 	if( listData->selections )
 	{
 
-		delete( listData->selections );
+		delete[] listData->selections;
 		listData->selections = NULL;
 
 	}  // end if
@@ -2482,8 +2272,6 @@ void GadgetListBoxSetListLength( GameWindow *listbox, Int newLength )
 	ListboxData *listboxData = (ListboxData *)listbox->winGetUserData();
 
 
-//	ListboxData *listboxData = (ListboxData *)listbox->winGetUserData();
-//	ListEntry *newData = (ListEntry *)malloc(newLength * sizeof(ListEntry));
 	DEBUG_ASSERTCRASH(listboxData, ("We don't have our needed listboxData!"));
 	if( !listboxData )
 		return;
@@ -2491,89 +2279,30 @@ void GadgetListBoxSetListLength( GameWindow *listbox, Int newLength )
 	if( listboxData->columns < 1 )
 		return;
 	
-  Int columns = listboxData->columns;
-	ListEntryRow *newData = NEW ListEntryRow[ newLength ];	
-	DEBUG_ASSERTCRASH(newData, ("Unable to allocate new data structures for the Listbox"));
-	if( !newData )
+	if (newLength < 0 || newLength > SHRT_MAX)
 		return;
-	Int i;
-  // zero out the new Data structure
-	memset( newData, 0, newLength  * sizeof( ListEntryRow ) );
-	 
-	// we want to copy over different amounts of data depending on if we're adding
-	// to the list box or removing from the listbox
-	if(newLength >= listboxData->listLength)
-	{
-		memcpy(newData,listboxData->listData,listboxData->listLength * sizeof( ListEntryRow ) );
-	}
-	else
-	{
-		// If we're removing entries from the listbox, we need to reset the length, 
-		// position, and selection to their new places
-		if( listboxData->displayPos >newLength)
-			listboxData->displayPos = newLength;
-		//if we're multiselect, just select no position
-		if(listboxData->selectPos > newLength || listboxData->multiSelect) 
-			listboxData->selectPos = -1;
-    if(listboxData->insertPos > newLength)
-			listboxData->insertPos = newLength;
-
-    listboxData->endPos = newLength;
-		//copy only the data that we'll be needing.		
-		memcpy(newData,listboxData->listData,newLength * sizeof( ListEntryRow ) );
-	}
-
-	// Loop through and destroy any display strings we've allocated that aren't used
-	for( i = 0; i < listboxData->listLength; i++ )
-	{
-		//We're now onto a row of cells we are not using anymore Pull off the cells and loop through them
-		ListEntryCell *cells = listboxData->listData[i].cell;
-		for (int j = columns - 1; j >=0; j-- )
-		{			
-			if(!cells)
-				break;
-			if ( i >= newLength )
-			{
-				if( cells[j].cellType == LISTBOX_TEXT  && i >= newLength)
-				{
-					// If we can delete the stuff that won't be showing up in the new listData struture
-					if ( cells[j].data )
-					{
-						TheDisplayStringManager->freeDisplayString((DisplayString *) cells[j].data );	
-					}
-				}
-//			if ( cells[j].userData ) 
-//					free(cells[j].userData);
-			}
-		}
-		if ( i >= newLength )
-			delete(listboxData->listData[i].cell);
-		listboxData->listData[i].cell = NULL;
-	}
-
-	listboxData->listLength = newLength;
-
-	if( listboxData->listData )
-		delete( listboxData->listData );
+	ListEntryRow *newData = NEW ListEntryRow[newLength];
+	if (!newData)
+		return;
+	const Int keep = listboxData->endPos < newLength ? listboxData->endPos : newLength;
+	if (keep > 0)
+		memcpy(newData, listboxData->listData, keep * sizeof(ListEntryRow));
+	memset(newData + keep, 0, (newLength - keep) * sizeof(ListEntryRow));
+	for (Int i = keep; i < listboxData->endPos; ++i)
+		releaseRow(listboxData->listData[i], listboxData->columns);
+	delete[] listboxData->listData;
 	listboxData->listData = newData;
-	
+	listboxData->listLength = newLength;
+	listboxData->insertPos = listboxData->endPos = keep;
+	if (listboxData->selectPos >= keep)
+		listboxData->selectPos = -1;
+
 	//reset the total height
 	computeTotalHeight(listbox);
 
-  // Sanity check that everything was created properly
-	if( listboxData->listData == NULL )
-	{
-
-		DEBUG_LOG(( "Unable to allocate listbox data pointer\n" ));
-		assert( 0 );
-		return;
-
-	}  // end if
-	
 	// adjust the selection array for multi select listboxes
 	if( listboxData->multiSelect )
 	{
-		
 		GadgetListBoxRemoveMultiSelect( listbox );
 		GadgetListBoxAddMultiSelect( listbox );
 
@@ -2728,7 +2457,7 @@ bool GadgetListBoxIsFull(GameWindow *window)
 	if (!window)
 		return FALSE;
 	ListboxData *listData = (ListboxData *)window->winGetUserData();
-	if (!listData)
+	if (!listData || listData->endPos == 0)
 		return FALSE;
 
 	Int entry = getListboxBottomEntry(listData);
