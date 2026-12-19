@@ -117,6 +117,7 @@ export default async function setupEngineRealm({ canvas, Module, realm, options 
     getHeapF32: () => Module.HEAPF32 ?? null,
     getHeapF64: () => Module.HEAPF64 ?? null,
     preserveDrawingBuffer: opts.preserveDrawingBuffer === true,
+    forwardContextLoss: (at) => postToMain({ cmd: "webglContextLost", at }),
   });
   let installedD3D8Hooks = d3d8Hooks;
   let webXrD3D8Recorder = null;

@@ -1340,6 +1340,9 @@ function createThreadedEngineController() {
       case "networkDiagnostic":
         recordNetworkDiagnostic(msg.event);
         return;
+      case "webglContextLost":
+        d3d8Diag.recordWebglContextLoss(msg.at);
+        return;
       case "status":
         applyThreadedStatus(msg);
         return;

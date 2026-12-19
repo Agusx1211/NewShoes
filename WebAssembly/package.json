@@ -139,6 +139,7 @@
     "test:startup-vertical": "npm run build:startup-vertical && node tools/run_startup_vertical_smoke.mjs",
     "test:startup-vertical-browser": "npm run build:port && node harness/startup_vertical_smoke.mjs",
     "test:real-shellmap": "npm run build:port && node harness/shellmap_real_init_gate.mjs",
+    "test:threaded-context-loss": "npm run build:port:threaded:release && node harness/threaded_context_loss_smoke.mjs",
     "verify:threaded-play": "npm run test:threaded-relaunch-exit-readiness && npm run verify:save-persistence-order && npm run verify:runtime-shutdown-order && npm run build:port:threaded && npm run build:port:threaded:release && node harness/threaded_play_gate.mjs",
     "verify:camera-zoom-config": "node harness/camera_zoom_config_unit.mjs",
     "verify:cursor-assets": "node harness/cursor_style_config_unit.mjs && node harness/original_cursor_assets_unit.mjs",
