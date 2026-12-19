@@ -219,6 +219,26 @@ try {
     }
     files.push(sourceFile(`${root}/Data/English/Movies/EA_LOGO.BIK`, syntheticBinkContainer()));
     files.push(sourceFile(`${root}/PatchZH.big`, new Uint8Array([0, 1, 2, 3])));
+    // Both editions ship a Music.big. Only the base copy has CHI_01.mp3.
+    // Keep the expansion placeholder last when preparing the full library.
+    const placeholder = syntheticBig(["Data\\placeholder.bin"]);
+    files.push(sourceFile(root + "/Music.big", placeholder));
+    const musicSource = (scan) => scan.found.find((entry) => entry.name === "ZZBase_Music.big")?.source;
+    const reversed = await window.ZeroHAssetLibrary.scan([...files].reverse());
+    const combined = await window.ZeroHAssetLibrary.scan([
+      sourceFile("Games/Base/INI.big", placeholder),
+      sourceFile("Games/Base/Music.big", placeholder),
+      sourceFile("Games/Expansion/INIZH.big", placeholder),
+      sourceFile("Games/Expansion/Data/Music.big", placeholder),
+    ]);
+    const flat = await window.ZeroHAssetLibrary.scan([
+      sourceFile("Zero Hour/INIZH.big", placeholder),
+      sourceFile("Zero Hour/INI.big", placeholder),
+      sourceFile("Zero Hour/Music.big", placeholder),
+    ]);
+    const expansionOnly = await window.ZeroHAssetLibrary.scan([
+      sourceFile("Games/ZeroHour/Music.big", placeholder),
+    ]);
     const result = await window.ZeroHAssetLibrary.scan(files);
     window.ZeroHAssetLibrary.includeVideos = true;
     const prepared = await window.ZeroHAssetLibrary.prepare("once");
@@ -228,6 +248,8 @@ try {
       missing: result.missing,
       errors: result.errors,
       gensec: result.found.find((entry) => entry.name === "Gensec.big"),
+      music: [result, reversed, combined, flat].map(musicSource),
+      baseMusicMissing: expansionOnly.missing.includes("Music.big"),
       scripts: result.found.find((entry) => entry.name === "LooseScripts.big"),
       videoCount: result.videoCount,
       videoBytes: result.videoBytes,
@@ -246,6 +268,9 @@ try {
   assert.equal(steamFolderScan.ok, true);
   assert.deepEqual(steamFolderScan.missing, []);
   assert.deepEqual(steamFolderScan.errors, []);
+  const baseMusic = "Command & Conquer Generals - Zero Hour/ZH_Generals/Music.big";
+  assert.deepEqual(steamFolderScan.music, [baseMusic, baseMusic, "Games/Base/Music.big", "Zero Hour/Music.big"]);
+  assert.equal(steamFolderScan.baseMusicMissing, true);
   assert.match(steamFolderScan.gensec?.source || "", /ZH_Generals\/gensec\.big$/);
   assert.equal(steamFolderScan.scripts?.sourceName, "loose installer scripts");
   assert.equal(steamFolderScan.videoCount, 1);

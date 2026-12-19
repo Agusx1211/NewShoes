@@ -27,6 +27,9 @@ const REQUIRED_CURSOR_NAMES = ["sccpointer.ani", "sccattack.ani"];
 
 const ARCHIVES = self.ZeroHArchiveSpecs;
 const ARCHIVE_SOURCE_NAMES = new Set(ARCHIVES.map((archive) => archive.sourceName.toLowerCase()));
+const BASE_ARCHIVE_SOURCE_NAMES = new Set(ARCHIVES
+  .filter((archive) => archive.edition === "base")
+  .map((archive) => archive.sourceName.toLowerCase()));
 
 const SCRIPT_FILES = [
   { sourceName: "SkirmishScripts.scb", path: "Data\\Scripts\\SkirmishScripts.scb" },
@@ -403,9 +406,11 @@ function inferDirectEditions(files) {
   const directoryKinds = new Map();
   for (const item of files) {
     const leaf = basename(item.path).toLowerCase();
+    if (leaf !== "inizh.big" && leaf !== "ini.big") continue;
     const directory = dirname(item.path);
-    if (leaf === "inizh.big") directoryKinds.set(directory, "zh");
-    if (leaf === "ini.big" && !directoryKinds.has(directory)) directoryKinds.set(directory, "base");
+    const edition = leaf === "inizh.big" ? "zh" : "base";
+    const existing = directoryKinds.get(directory);
+    directoryKinds.set(directory, existing && existing !== edition ? "mixed" : edition);
   }
   return directoryKinds;
 }
@@ -415,18 +420,23 @@ function directEdition(path, directoryKinds, leaf = basename(path)) {
   if (lowerLeaf.endsWith("zh.big")) {
     return "zh";
   }
-  if (ARCHIVES.some((archive) => archive.edition === "base"
-      && archive.sourceName.toLowerCase() === lowerLeaf)) {
-    return "base";
-  }
+  // Both installations can contain Music.big. The closest INI archive
+  // identifies its owner, including a base game nested under Zero Hour.
   const directory = dirname(path);
-  if (directoryKinds.has(directory)) return directoryKinds.get(directory);
-  const installationRoot = [...directoryKinds.keys()]
-    .filter((root) => root && directory.startsWith(`${root}/`))
-    .sort((left, right) => right.length - left.length)[0];
-  if (installationRoot) return directoryKinds.get(installationRoot);
+  let root = directory;
+  while (!directoryKinds.has(root)) {
+    const slash = root.lastIndexOf("/");
+    if (slash < 0) break;
+    root = root.slice(0, slash);
+  }
+  const edition = directoryKinds.get(root);
+  if (edition === "base" || edition === "zh") return edition;
+  // A flat collection with both INI archives still needs base filenames
+  // and expansion scripts, even when its parent is named Zero Hour.
+  if (edition === "mixed") return BASE_ARCHIVE_SOURCE_NAMES.has(lowerLeaf) ? "base" : "zh";
   const lower = path.toLowerCase();
   if (lower.includes("zero hour") || lower.includes("zerohour")) return "zh";
+  if (BASE_ARCHIVE_SOURCE_NAMES.has(lowerLeaf)) return "base";
   return lower.includes("generals") ? "base" : "unknown";
 }
 
