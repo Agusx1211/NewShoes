@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { startNostrTestRelayServer } from "./nostr-test-relay-server.mjs";
 import { startStaticServer } from "./static-server.mjs";
+import { DEFAULT_MULTIPLAYER_NOSTR_RELAYS } from "./webrtc-udp-endpoint.mjs";
 
 const harnessRoot = dirname(fileURLToPath(import.meta.url));
 const wasmRoot = resolve(harnessRoot, "..");
@@ -190,15 +191,19 @@ try {
     "detailed diagnostics did not preserve packet bytes and RTC samples",
     { sourceDiagnostics, destinationDiagnostics });
 
-  expect(sourceConnect.runtime?.endpoint?.openRelays > 0
-      && destinationConnect.runtime?.endpoint?.openRelays > 0
-      && sourceConnect.runtime?.endpoint?.relaySource === "configured"
-      && destinationConnect.runtime?.endpoint?.relaySource === "configured"
-      && sourceConnect.runtime?.endpoint?.relays?.length === 2
-      && destinationConnect.runtime?.endpoint?.relays?.length === 2
-      && sourceConnect.runtime.endpoint.relays.some((relay) => relay.state !== 1)
-      && destinationConnect.runtime.endpoint.relays.some((relay) => relay.state !== 1),
-    "Trystero did not connect each browser to a discovery relay", { sourceConnect, destinationConnect });
+  const expectedRelays = relayUrls.length ? [...new Set(relayUrls)] : DEFAULT_MULTIPLAYER_NOSTR_RELAYS;
+  for (const connection of [sourceConnect, destinationConnect]) {
+    const endpoint = connection.runtime?.endpoint;
+    expect(endpoint?.openRelays > 0
+        && endpoint.relaySource === (relayUrls.length ? "configured" : "hybrid")
+        && endpoint.relays?.length === expectedRelays.length
+        && endpoint.relays.every((relay, index) => relay.url === expectedRelays[index]),
+      "Trystero did not connect through the expected discovery relays", endpoint);
+    if (testRelay) {
+      expect(endpoint.relays[0].state !== 1 && endpoint.relays[1].state === 1,
+        "local discovery did not tolerate the unreachable first relay", endpoint.relays);
+    }
+  }
   const browserFailures = browserEvents.filter((event) =>
     event.type === "pageerror" || event.type === "crash");
   expect(browserFailures.length === 0, "browser context failed during WebRTC transport smoke", browserFailures);
