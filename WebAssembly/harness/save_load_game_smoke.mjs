@@ -285,9 +285,10 @@ async function createSaveThroughUi(page) {
 
   const files = await waitForSaveCount(page, 1);
   expect(files[0].size > 1024, "real save file is unexpectedly small", files[0]);
-  const format = await inspectSaveFormat(page);
+  const { treeOrientations, ...format } = await inspectSaveFormat(page);
   expect(format.sawEof === true && format.blockVersions.CHUNK_Players === 1,
     "new save is not compatible with the original PlayerList v1 format", format);
+  expect(format.rotatedTrees > 0, "skirmish did not save any rotated trees", format);
   const persisted = await rpc(page, "persistSaves", { reason: "save-load-game-ui-save" });
   expect(persisted?.ok === true, "new save did not persist to IDBFS", persisted);
   await resumeFromQuitMenu(page);
@@ -296,6 +297,7 @@ async function createSaveThroughUi(page) {
   return {
     files,
     format,
+    treeOrientations,
     savedFrame,
     beforeSaveState,
     afterSaveState,
@@ -326,6 +328,8 @@ async function inspectSaveFormat(page) {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const decoder = new TextDecoder("ascii");
     const blockVersions = {};
+    const treeOrientations = [];
+    let rotatedTrees = 0;
     let offset = 0;
     let sawEof = false;
     while (offset < bytes.length) {
@@ -343,9 +347,39 @@ async function inspectSaveFormat(page) {
       offset += 4;
       if (blockSize < 1 || offset + blockSize > bytes.length) break;
       blockVersions[token] = bytes[offset];
+      if (token === "CHUNK_TerrainVisual") {
+        // The default skirmish uses W3DTerrainVisual v3, TerrainVisual v1
+        // and no water grid. Skip the height map to reach the tree snapshot.
+        const end = offset + blockSize;
+        if (bytes[offset] !== 3 || bytes[offset + 1] !== 1 || bytes[offset + 2] !== 0) {
+          throw new Error("Unexpected default skirmish terrain header");
+        }
+        let at = offset + 7 + view.getUint32(offset + 3, true);
+        if (bytes[at] !== 1 || bytes[at + 1] !== 1) {
+          throw new Error("Expected height map and tree buffer version 1");
+        }
+        const count = view.getUint32(at + 2, true);
+        at += 6;
+        for (let i = 0; i < count; ++i) {
+          const modelLength = bytes[at];
+          at += 1 + modelLength;
+          at += 1 + bytes[at]; // texture name
+          // Position, scale, sine and cosine (24 bytes), drawable ID and
+          // topple fields (36), Matrix3D v1 (49) and sink frames (4).
+          if (at + 113 > end || bytes[at + 60] !== 1) throw new Error("Invalid saved tree record");
+          if (modelLength > 0) {
+            const sin = view.getFloat32(at + 16, true);
+            const cos = view.getFloat32(at + 20, true);
+            if (sin !== 0 || cos !== 1) ++rotatedTrees;
+            treeOrientations.push([view.getFloat32(at, true), view.getFloat32(at + 4, true), sin, cos]);
+          }
+          at += 113;
+        }
+        if (at + 1 !== end || bytes[at] !== 1) throw new Error("Expected trailing prop buffer v1");
+      }
       offset += blockSize;
     }
-    return { file: file.name, size: bytes.length, blockVersions, sawEof };
+    return { file: file.name, size: bytes.length, blockVersions, sawEof, treeOrientations, rotatedTrees };
   });
 }
 
@@ -641,9 +675,19 @@ async function main() {
     const initialState = await rpc(page, "queryDrawables");
     log(`initial ownership: ${JSON.stringify(summarizeDrawables(initialState))}`);
     const beforeSaveScreenshot = await captureViewport(page, "00-skirmish-before-save.png");
-    const created = await createSaveThroughUi(page);
+    const { treeOrientations, ...created } = await createSaveThroughUi(page);
     const inGameLoad = await loadFromInGameUi(page, created.savedFrame, created.beforeSaveState);
     const overwritten = await overwriteThroughUi(page);
+    const reloaded = await inspectSaveFormat(page);
+    expect(reloaded.sawEof && reloaded.treeOrientations.length === treeOrientations.length,
+      "tree count changed after saving the restored game", { before: treeOrientations.length,
+        after: reloaded.treeOrientations?.length });
+    for (const [index, before] of treeOrientations.entries()) {
+      const after = reloaded.treeOrientations[index];
+      expect(before.every((value, i) => value === after[i]),
+        "tree position or orientation changed after loading", { index, before, after });
+    }
+    log(`preserved ${treeOrientations.length} trees including ${reloaded.rotatedTrees} rotated trees`);
     const firstExit = await exitRuntime(page);
     await page.close();
 
