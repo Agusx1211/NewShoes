@@ -1466,7 +1466,18 @@ void W3DTreeBuffer::addTree(DrawableID id, Coord3D location, Real scale, Real an
 	m_trees[m_numTrees].pushAsideDelta = 0;
 	m_trees[m_numTrees].pushAsideCos = 1;
 	m_trees[m_numTrees].pushAsideSin = 1;
-	m_trees[m_numTrees].m_toppleState = TOPPLE_UPRIGHT;
+	// Version 1 serializes these fields even for an upright tree. A reused
+	// slot must not inherit the previous tree's physics or transform.
+	TTree &tree = m_trees[m_numTrees];
+	tree.m_toppleState = TOPPLE_UPRIGHT;
+	tree.m_angularVelocity = 0;
+	tree.m_angularAcceleration = 0;
+	tree.m_angularAccumulation = 0;
+	tree.m_toppleDirection.set(0, 0, 0);
+	tree.m_options = 0;
+	tree.m_mtx.Make_Identity();
+	tree.m_mtx.Set_Translation(tree.location);
+	tree.m_sinkFramesLeft = 0;
 	m_numTrees++;
 }
 
@@ -1998,8 +2009,7 @@ void W3DTreeBuffer::xfer( Xfer *xfer )
 
 	// Save trees. [8/11/2003]
 	for	(i=0; i<numTrees; i++) {
-		TTree tree;
-		memset(&tree, 0, sizeof(tree));
+		TTree tree = {};
 		AsciiString modelName;
 		AsciiString modelTexture;
 		Int treeType = DELETED_TREE_TYPE;
@@ -2047,12 +2057,16 @@ void W3DTreeBuffer::xfer( Xfer *xfer )
 		if (xfer->getXferMode() == XFER_LOAD && treeType != DELETED_TREE_TYPE && treeType < m_numTreeTypes) {
 			Coord3D pos;
 			pos.set(tree.location.X, tree.location.Y, tree.location.Z);
-			Real angle = 0;
-			addTree(tree.drawableID, pos, tree.scale, angle, 0, m_treeTypes[treeType].m_data);
-			if (m_numTrees) {
-				TTree *curTree = &m_trees[m_numTrees-1];
+			const Int index = m_numTrees;
+			addTree(tree.drawableID, pos, tree.scale, 0, 0, m_treeTypes[treeType].m_data);
+			if (m_numTrees > index) {
+				TTree *curTree = &m_trees[index];
+				// Restore the saved components without a lossy angle conversion.
+				curTree->sin = tree.sin;
+				curTree->cos = tree.cos;
 				curTree->m_angularAcceleration = tree.m_angularAcceleration;
 				curTree->m_angularVelocity = tree.m_angularVelocity;
+				curTree->m_angularAccumulation = tree.m_angularAccumulation;
 				curTree->m_toppleDirection = tree.m_toppleDirection;
 				curTree->m_toppleState = tree.m_toppleState;
 				curTree->m_options = tree.m_options;
