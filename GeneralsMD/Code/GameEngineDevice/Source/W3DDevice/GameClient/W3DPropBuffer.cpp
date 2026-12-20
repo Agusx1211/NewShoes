@@ -88,6 +88,9 @@ void W3DPropBuffer::cull(CameraClass * camera)
 	Int curProp;
 
 	for (curProp=0; curProp<m_numProps; curProp++) {
+		if (!m_props[curProp].m_robj) {
+			continue;
+		}
 		Bool visible = !camera->Cull_Sphere(m_props[curProp].bounds);
 		m_props[curProp].visible=visible;
 	}
@@ -106,10 +109,7 @@ void W3DPropBuffer::cull(CameraClass * camera)
 //=============================================================================
 W3DPropBuffer::~W3DPropBuffer(void)
 {
-	Int i;
-	for (i=0; i<MAX_TYPES; i++) {
-		REF_PTR_RELEASE(m_propTypes[i].m_robj);
-	}
+	clearAllProps();
 	REF_PTR_RELEASE(m_light);
 	REF_PTR_RELEASE(m_propShroudMaterialPass);
 }
@@ -121,10 +121,9 @@ W3DPropBuffer::~W3DPropBuffer(void)
 for the props. */
 //=============================================================================
 W3DPropBuffer::W3DPropBuffer(void)
+	: m_numProps(0), m_anythingChanged(false), m_initialized(false), m_doCull(true),
+	  m_propTypes(), m_numPropTypes(0), m_propShroudMaterialPass(NULL), m_light(NULL)
 {
-	memset(this, sizeof(W3DPropBuffer), 0);
-	m_initialized = false;
-	clearAllProps();
 	m_light = NEW_REF( LightClass, (LightClass::DIRECTIONAL) );
 	m_propShroudMaterialPass = NEW_REF(W3DShroudMaterialPassClass,());
 	m_initialized = true;
@@ -141,13 +140,18 @@ W3DPropBuffer::W3DPropBuffer(void)
 //=============================================================================
 void W3DPropBuffer::clearAllProps(void)
 {
-	m_numProps=0;
+	// Each prop owns its clone. A removed slot has already released it.
 	Int i;
-	for (i=0; i<MAX_TYPES; i++) {
+	for (i=0; i<m_numProps; i++) {
+		REF_PTR_RELEASE(m_props[i].m_robj);
+	}
+	m_numProps = 0;
+	for (i=0; i<m_numPropTypes; i++) {
 		REF_PTR_RELEASE(m_propTypes[i].m_robj);
 		m_propTypes[i].m_robjName.clear();
 	}
 	m_numPropTypes = 0;
+	m_doCull = true;
 }
 
 //=============================================================================
@@ -159,7 +163,7 @@ Int W3DPropBuffer::addPropType(const AsciiString &modelName)
 {
 	if (m_numPropTypes>=MAX_TYPES) {
 		DEBUG_CRASH(("Too many kinds of props in map.  Reduce kinds of props, or raise prop limit. jba.")); 
-		return 0;
+		return -1;
 	}
 
 	m_propTypes[m_numPropTypes].m_robj = WW3DAssetManager::Get_Instance()->Create_Render_Obj(modelName.str());
@@ -213,6 +217,9 @@ void W3DPropBuffer::addProp(Int id, Coord3D location, Real angle,Real scale, con
 	m_props[m_numProps].id = id;
 	m_props[m_numProps].ss = OBJECTSHROUD_INVALID;
 	m_props[m_numProps].m_robj = m_propTypes[propType].m_robj->Clone();
+	if (!m_props[m_numProps].m_robj) {
+		return;
+	}
 	m_props[m_numProps].m_robj->Set_Transform(mtx);
 	m_props[m_numProps].m_robj->Set_ObjectScale(scale);
 	m_props[m_numProps].propType = propType;
@@ -234,7 +241,7 @@ Bool W3DPropBuffer::updatePropPosition(Int id, const Coord3D &location, Real ang
 {
 	Int i;
 	for (i=0; i<m_numProps; i++) {
-		if (m_props[i].id == id) {
+		if (m_props[i].id == id && m_props[i].m_robj != NULL) {
 			Matrix3D mtx(true);
 			mtx.Rotate_Z(angle);
 			mtx.Scale(scale);
@@ -261,7 +268,7 @@ void W3DPropBuffer::removeProp(Int id)
 {
 	Int i;
 	for (i=0; i<m_numProps; i++) {
-		if (m_props[i].id == id) {
+		if (m_props[i].id == id && m_props[i].m_robj != NULL) {
 			m_props[i].location.set(0,0,0);
 			m_props[i].propType = -1;
 			REF_PTR_RELEASE(m_props[i].m_robj);
