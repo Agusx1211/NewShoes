@@ -6,6 +6,24 @@ repository `release` skill describes the promotion workflow from `dev` to
 
 ## [Unreleased]
 
+## [0.8.5] - 2026-12-20
+
+- Refresh the project information and clarify the launcher's analytics default ([PR #388](https://github.com/Agusx1211/NewShoes/pull/388)).
+- Choose the original Generals music when both editions share an installation folder ([PR #390](https://github.com/Agusx1211/NewShoes/pull/390)).
+- Fix a startup crash when restoring a custom brightness setting ([PR #393](https://github.com/Agusx1211/NewShoes/pull/393)).
+- Speed up library scans and reduce progress updates during import ([PR #394](https://github.com/Agusx1211/NewShoes/pull/394)).
+- Avoid invalid bit shifts when converting fractional values to integers ([PR #395](https://github.com/Agusx1211/NewShoes/pull/395)).
+- Offer a reload button if the browser loses the game's graphics context ([PR #396](https://github.com/Agusx1211/NewShoes/pull/396)).
+- Fix list box crashes and move rows without a temporary buffer ([PR #397](https://github.com/Agusx1211/NewShoes/pull/397)).
+- Skip a default multiplayer discovery relay that rejects game announcements ([PR #399](https://github.com/Agusx1211/NewShoes/pull/399)).
+- Report queued keyboard input immediately and verify the active campaign controls ([PR #402](https://github.com/Agusx1211/NewShoes/pull/402)).
+- Speed up object and drawable lookups and handle invalid IDs after a reload ([PR #403](https://github.com/Agusx1211/NewShoes/pull/403)).
+- Release terrain models on map changes and handle missing props safely ([PR #404](https://github.com/Agusx1211/NewShoes/pull/404)).
+- Update Cloudflare deployment and relay test dependencies ([PR #405](https://github.com/Agusx1211/NewShoes/pull/405)).
+- Preserve tree rotations and toppling progress when loading a saved game ([PR #406](https://github.com/Agusx1211/NewShoes/pull/406)).
+- Fix missing frame profiles by checking the screenshot returned by the renderer ([PR #408](https://github.com/Agusx1211/NewShoes/pull/408)).
+- Set version 0.8.5 and record the release inventory ([PR #409](https://github.com/Agusx1211/NewShoes/pull/409)).
+
 ## [0.8.4] - 2026-09-23
 
 - Reuse overlapping particle vertex uploads and reduce guard-search overhead in large Contra battles ([PR #380](https://github.com/Agusx1211/NewShoes/pull/380)).
