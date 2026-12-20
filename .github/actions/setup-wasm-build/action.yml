@@ -48,8 +48,6 @@ runs:
       working-directory: WebAssembly
       run: |
         npm ci
-        # Audit the dependencies that ship in the built site. Development-only
-        # tooling (the Cloudflare relay dev server and its test pool) carries
-        # advisories that do not reach the deployed runtime and would otherwise
-        # block every build until upstream publishes a fix.
+        # Gate builds on the dependencies that ship in the site. Review the
+        # full audit separately when updating development and deployment tools.
         npm audit --audit-level=moderate --omit=dev

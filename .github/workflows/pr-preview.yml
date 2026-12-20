@@ -126,7 +126,7 @@ jobs:
 
       - name: Install pinned deployment client
         if: steps.target.outputs.deploy == 'true'
-        run: npm install --global --ignore-scripts wrangler@4.110.0
+        run: npm install --global --ignore-scripts wrangler@4.176.0
 
       - name: Create GitHub deployment
         if: steps.target.outputs.deploy == 'true'
