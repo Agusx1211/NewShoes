@@ -13604,6 +13604,8 @@ const char *run_ww3d_terrain_prop_buffer_render_probe(
 	bool prop_mesh_normalized = false;
 	bool remove_prop_invoked = false;
 	bool clear_props_invoked = false;
+	bool clear_released_clone = false;
+	bool destructor_released_clone = false;
 	bool prop_removed = false;
 	Int prop_types_after_add = -1;
 	Int props_after_add = -1;
@@ -13707,10 +13709,36 @@ const char *run_ww3d_terrain_prop_buffer_render_probe(
 		prop_buffer->removeProp(kPropProbeId);
 		remove_prop_invoked = true;
 		props_after_remove = prop_buffer->numProps();
-		prop_removed = !prop_buffer->hasPropRenderObject(0);
+		Coord3D location = {0, 0, 0};
+		prop_removed = !prop_buffer->hasPropRenderObject(0)
+			&& !prop_buffer->updatePropPosition(kPropProbeId, location, 0.0f, 1.0f);
+
+		// Hold a second reference so that we can observe the real clone's
+		// ownership across a map clear and buffer destruction.
+		prop_buffer->addProp(kPropProbeId, location, 0.0f, 1.0f, AsciiString(kPropModelName));
+		const bool reused_id = prop_buffer->updatePropPosition(kPropProbeId, location, 0.0f, 1.0f);
+		RenderObjClass *clone = prop_buffer->propRenderObject(prop_buffer->numProps() - 1);
+		int refs = 0;
+		if (clone != nullptr) {
+			clone->Add_Ref();
+			refs = clone->Num_Refs();
+		}
 		prop_buffer->clearAllProps();
 		clear_props_invoked = true;
 		props_after_clear = prop_buffer->numProps();
+		clear_released_clone = reused_id && clone != nullptr && clone->Num_Refs() == refs - 1;
+		REF_PTR_RELEASE(clone);
+
+		prop_buffer->addProp(kPropProbeId, location, 0.0f, 1.0f, AsciiString(kPropModelName));
+		clone = prop_buffer->propRenderObject(0);
+		if (clone != nullptr) {
+			clone->Add_Ref();
+			refs = clone->Num_Refs();
+		}
+		delete prop_buffer;
+		prop_buffer = nullptr;
+		destructor_released_clone = clone != nullptr && clone->Num_Refs() == refs - 1;
+		REF_PTR_RELEASE(clone);
 	}
 
 	const WasmD3D8ShimState *state = wasm_d3d8_get_state();
@@ -13747,6 +13775,8 @@ const char *run_ww3d_terrain_prop_buffer_render_probe(
 		remove_prop_invoked &&
 		props_after_remove == 1 &&
 		prop_removed &&
+		clear_released_clone &&
+		destructor_released_clone &&
 		clear_props_invoked &&
 		props_after_clear == 0 &&
 		state->browser_texture_create_calls >= 1 &&
@@ -13790,6 +13820,7 @@ const char *run_ww3d_terrain_prop_buffer_render_probe(
 		"\"propRenderObjectCreated\":%s,\"propVisibleForCamera\":%s,"
 		"\"beginRender\":%d,\"render\":%d,\"endRender\":%d,"
 		"\"removePropInvoked\":%s,\"propRemoved\":%s,"
+		"\"clearReleasedClone\":%s,\"destructorReleasedClone\":%s,"
 		"\"clearPropsInvoked\":%s,\"propRenderObjectClassId\":%d,"
 		"\"propMeshNormalized\":%s},"
 		"\"props\":{\"afterAdd\":%d,\"typesAfterAdd\":%d,"
@@ -13836,6 +13867,8 @@ const char *run_ww3d_terrain_prop_buffer_render_probe(
 		end_render_result,
 		bool_json(remove_prop_invoked),
 		bool_json(prop_removed),
+		bool_json(clear_released_clone),
+		bool_json(destructor_released_clone),
 		bool_json(clear_props_invoked),
 		prop_render_object_class_id,
 		bool_json(prop_mesh_normalized),
