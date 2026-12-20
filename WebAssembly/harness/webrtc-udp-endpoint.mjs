@@ -43,7 +43,9 @@ export function hybridNostrRelayUrls(appId, publicRelayCount = PUBLIC_NOSTR_RELA
   }
   const seed = [...appId].reduce((sum, character) => sum + character.charCodeAt(0), 0);
   const publicRelays = shuffledRelays(defaultRelayUrls, seed)
-    .filter((url) => url !== PROJECT_NOSTR_RELAY)
+    // This relay rejects the ephemeral events used for discovery. Exclude it
+    // after shuffling so existing clients still share the remaining relays.
+    .filter((url) => url !== PROJECT_NOSTR_RELAY && url !== "wss://relay-rpi.edufeed.org")
     .slice(0, publicRelayCount);
   return [PROJECT_NOSTR_RELAY, ...publicRelays];
 }

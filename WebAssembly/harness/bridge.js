@@ -598,6 +598,7 @@ const harnessState = {
 // into it; the worker executor remains a synchronous semantic delegate.
 const { hooks: d3d8Hooks, diag: d3d8Diag } = createD3D8Executor({
   canvas: executorCanvas,
+  presentationCanvas: canvas,
   gl,
   s3tc,
   fallbackContext,
@@ -1325,6 +1326,9 @@ function createThreadedEngineController() {
         }
         return;
       }
+      case "d3d8GammaRamp":
+        setD3D8GammaRamp(msg.payload);
+        return;
       case "mss":
         handleMssMessage(msg);
         return;
@@ -1339,6 +1343,9 @@ function createThreadedEngineController() {
         return;
       case "networkDiagnostic":
         recordNetworkDiagnostic(msg.event);
+        return;
+      case "webglContextLost":
+        d3d8Diag.recordWebglContextLoss(msg.at);
         return;
       case "status":
         applyThreadedStatus(msg);
@@ -7490,6 +7497,21 @@ function parseModuleState(stateJson) {
   }
 }
 
+function queueBrowserDirectInputKey(wasmModule, code, down, timestamp) {
+  const queued = wasmModule.dinputQueueKey(
+    code,
+    down ? 1 : 0,
+    Math.max(0, Math.floor(timestamp || performance.now())),
+  );
+  // The lite path skips the full state snapshot. Publish the native queue
+  // count here, before the next engine frame can consume the key.
+  const input = harnessState.browserDirectInput;
+  input.lastCode = code;
+  input.lastDown = Boolean(down);
+  input.queued = queued === 1;
+  input.queuedKeyCount = wasmModule.dinputQueuedKeyCount();
+}
+
 function refreshBrowserDirectInputQueue(wasmModule) {
   if (wasmModule?.dinputQueuedKeyCount == null) {
     return;
@@ -11168,18 +11190,7 @@ async function pushBrowserInputToWasm({
     keyDown ? 1 : 0,
   );
   if (directInputCode >= 0) {
-    const queued = wasmModule.dinputQueueKey(
-      directInputCode,
-      keyDown ? 1 : 0,
-      Math.max(0, Math.floor(timestamp || performance.now())),
-    );
-    harnessState.browserDirectInput = {
-      source: "browser_directinput_keyboard_queue",
-      lastCode: directInputCode,
-      lastDown: Boolean(keyDown),
-      queued: queued === 1,
-      queuedKeyCount: wasmModule.dinputQueuedKeyCount(),
-    };
+    queueBrowserDirectInputKey(wasmModule, directInputCode, keyDown, timestamp);
   }
   if (win32Message) {
     stateJson = wasmModule.postBrowserMessage(
@@ -11265,11 +11276,7 @@ async function pushBrowserInputToWasmLite({
     keyDown ? 1 : 0,
   );
   if (directInputCode >= 0) {
-    wasmModule.dinputQueueKey(
-      directInputCode,
-      keyDown ? 1 : 0,
-      Math.max(0, Math.floor(timestamp || performance.now())),
-    );
+    queueBrowserDirectInputKey(wasmModule, directInputCode, keyDown, timestamp);
   }
   if (win32Message) {
     wasmModule.postBrowserMessageLite(

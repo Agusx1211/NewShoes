@@ -4537,13 +4537,14 @@ void GameLogic::addObjectToLookupTable( Object *obj )
 	if( obj == NULL )
 		return;
 
-	// add to lookup
-//	m_objHash[ obj->getID() ] = obj;
-	ObjectID newID = obj->getID();
-	while( newID >= m_objVector.size() ) // Fail case is hella rare, so faster to double up on size() call
+	const ObjectID newID = obj->getID();
+	if (newID <= INVALID_ID)
+		return; // Preserve the null sentinel even when restoring an invalid ID.
+	const ObjectPtrVector::size_type index = static_cast<ObjectPtrVector::size_type>(newID);
+	while (index >= m_objVector.size())
 		m_objVector.resize(m_objVector.empty() ? OBJ_HASH_SIZE : m_objVector.size() * 2, NULL);
 
-	m_objVector[ newID ] = obj;
+	m_objVector[index] = obj;
 
 }  // end addObjectToLookupTable
 
@@ -4557,9 +4558,9 @@ void GameLogic::removeObjectFromLookupTable( Object *obj )
 	if( obj == NULL )
 		return;
 
-	// remove from lookup table
-//	m_objHash.erase( obj->getID() );
-	m_objVector[ obj->getID() ] = NULL;
+	const ObjectPtrVector::size_type index = static_cast<ObjectPtrVector::size_type>(obj->getID());
+	if (index < m_objVector.size() && m_objVector[index] == obj)
+		m_objVector[index] = NULL;
 
 }  // end removeObjectFromLookupTable
 

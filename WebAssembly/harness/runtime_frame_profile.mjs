@@ -4,6 +4,7 @@ import { dirname, relative, resolve, sep } from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { captureProfileScreenshot } from "./runtime_frame_screenshot.mjs";
 import { startStaticServer } from "./static-server.mjs";
 
 const harnessRoot = dirname(fileURLToPath(import.meta.url));
@@ -208,38 +209,6 @@ function expect(condition, message, payload) {
   if (!condition) {
     throw new Error(`${message}: ${JSON.stringify(payload)}`);
   }
-}
-
-function pixelHasColor(pixel, threshold = 2) {
-  if (!Array.isArray(pixel) || pixel.length < 4 || pixel[3] < 200) {
-    return false;
-  }
-  const [red, green, blue] = pixel;
-  return red > threshold || green > threshold || blue > threshold;
-}
-
-function screenshotHasVisibleSample(screenshot) {
-  if (typeof screenshot === "string") {
-    return screenshot.startsWith("data:image/png;base64,") && screenshot.length > 1024;
-  }
-  return pixelHasColor(screenshot?.topLeftPixel) || pixelHasColor(screenshot?.centerPixel);
-}
-
-function summarizeScreenshot(screenshot) {
-  if (typeof screenshot?.screenshot === "string") {
-    return {
-      ok: screenshot?.ok,
-      format: screenshot.screenshot.startsWith("data:image/png;base64,") ? "png-data-url" : "unknown",
-      encodedBytes: screenshot.screenshot.length,
-    };
-  }
-  return {
-    ok: screenshot?.ok,
-    width: screenshot?.screenshot?.width,
-    height: screenshot?.screenshot?.height,
-    topLeftPixel: screenshot?.screenshot?.topLeftPixel,
-    centerPixel: screenshot?.screenshot?.centerPixel,
-  };
 }
 
 function stats(values) {
@@ -2447,13 +2416,11 @@ try {
       allowPartial: allowPartialPacedPass,
     });
   }
-  const screenshot = await rpc(page, "screenshot");
-  expect(screenshot?.ok === true && screenshotHasVisibleSample(screenshot.screenshot),
-    "runtime frame profile screenshot stayed blank", summarizeScreenshot(screenshot));
+  const { dataUrl, ...screenshotStats } = await page.evaluate(captureProfileScreenshot);
   const screenshotPath = resolve(
     screenshotsRoot,
     profileScene === "skirmish" ? "runtime-frame-profile-skirmish.png" : "runtime-frame-profile.png");
-  await page.locator("#viewport").screenshot({ path: screenshotPath });
+  await writeFile(screenshotPath, Buffer.from(dataUrl.slice("data:image/png;base64,".length), "base64"));
 
   const output = {
     ok: true,
@@ -2502,6 +2469,7 @@ try {
     leanPerfConfig,
     leanMeasured,
     screenshot: screenshotPath,
+    screenshotStats,
   };
   const outputPath = resolve(
     artifactsRoot,

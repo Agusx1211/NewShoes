@@ -918,13 +918,14 @@ void GameClient::addDrawableToLookupTable(Drawable *draw )
 	if( draw == NULL )
 		return;
 
-	// add to lookup
-//	m_drawableHash[ draw->getID() ] = draw;
-	DrawableID newID = draw->getID();
-	while( newID >= m_drawableVector.size() ) // Fail case is hella rare, so faster to double up on size() call
-		m_drawableVector.resize(m_drawableVector.size() * 2, NULL);
+	const DrawableID newID = draw->getID();
+	if (newID <= INVALID_DRAWABLE_ID)
+		return; // Preserve the null sentinel even when restoring an invalid ID.
+	const DrawablePtrVector::size_type index = static_cast<DrawablePtrVector::size_type>(newID);
+	while (index >= m_drawableVector.size())
+		m_drawableVector.resize(m_drawableVector.empty() ? DRAWABLE_HASH_SIZE : m_drawableVector.size() * 2, NULL);
 
-	m_drawableVector[ newID ] = draw;
+	m_drawableVector[index] = draw;
 
 }  // end addDrawableToLookupTable
 
@@ -938,9 +939,10 @@ void GameClient::removeDrawableFromLookupTable( Drawable *draw )
 	if( draw == NULL )
 		return;
 
-	// remove from table
-//	m_drawableHash.erase( draw->getID() );
-	m_drawableVector[ draw->getID() ] = NULL;
+	// reset() can shrink the table before destroying the old list.
+	const DrawablePtrVector::size_type index = static_cast<DrawablePtrVector::size_type>(draw->getID());
+	if (index < m_drawableVector.size() && m_drawableVector[index] == draw)
+		m_drawableVector[index] = NULL;
 
 }  // end removeDrawableFromLookupTable
 

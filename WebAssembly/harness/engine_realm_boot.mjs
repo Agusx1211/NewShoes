@@ -106,6 +106,12 @@ export default async function setupEngineRealm({ canvas, Module, realm, options 
     // OffscreenCanvas itself (worker path).
     log: recordLog,
     state: realmState,
+    // The shim already copied all three ramps out of the Wasm heap. Only
+    // Window owns the visible canvas style and the SVG transfer functions.
+    // Native VR delivers this same hook in its ordered frame packet.
+    forwardGammaRamp: (payload) => {
+      if (!opts.webxrD3D8Bridge) postToMain({ cmd: "d3d8GammaRamp", payload });
+    },
     getModule: () => Module,
     // Fresh-view accessors: Module.HEAP* are reassigned by
     // updateGlobalBufferAndViews IN THIS REALM whenever this thread grows the
@@ -117,6 +123,7 @@ export default async function setupEngineRealm({ canvas, Module, realm, options 
     getHeapF32: () => Module.HEAPF32 ?? null,
     getHeapF64: () => Module.HEAPF64 ?? null,
     preserveDrawingBuffer: opts.preserveDrawingBuffer === true,
+    forwardContextLoss: (at) => postToMain({ cmd: "webglContextLost", at }),
   });
   let installedD3D8Hooks = d3d8Hooks;
   let webXrD3D8Recorder = null;

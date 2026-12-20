@@ -280,8 +280,7 @@ function win32PointLParam(point) {
 }
 
 async function runRealEngineFrames(page, frames) {
-  const result = await page.evaluate((frameCount) =>
-    window.CnCPort.rpc("realEngineFrame", { frames: frameCount }), frames);
+  const result = await runRealEngineFramesUnchecked(page, frames);
   assertRealEngineFrames(result);
   return result;
 }
@@ -958,8 +957,12 @@ async function runRealEngineFramesUntilPlayerControl(
 }
 
 async function runRealEngineFramesUnchecked(page, frames) {
-  return page.evaluate((frameCount) =>
-    window.CnCPort.rpc("realEngineFrame", { frames: frameCount }), frames);
+  return page.evaluate(async (frameCount) => {
+    // Keep every frame and trap diagnostic. The separate harness snapshot
+    // includes prior frame logs and is expensive to send over Playwright.
+    const { state, ...result } = await window.CnCPort.rpc("realEngineFrame", { frames: frameCount });
+    return result;
+  }, frames);
 }
 
 async function setRealEngineUpdateBreakpoint(page, target) {
@@ -997,16 +1000,14 @@ async function postShortRealEngineClick(page, click, point, settleFrames = 5) {
   return runRealEngineFrames(page, settleFrames);
 }
 
-async function waitForBrowserDirectInputQueue(page, expectedCount, label) {
-  const handle = await page.waitForFunction((count) =>
-    (window.CnCPort?.state?.browserDirectInput?.queuedKeyCount ?? 0) >= count,
-    expectedCount,
-    { timeout: 5000 });
-  const queued = await handle.jsonValue();
-  expect(queued === true, `${label} did not queue DirectInput key input`, {
-    expectedCount,
-    directInput: await page.evaluate(() => window.CnCPort?.state?.browserDirectInput),
-  });
+async function waitForBrowserDirectInputQueue(page, expectedKey, down, label) {
+  const handle = await page.waitForFunction(() => {
+    const input = window.CnCPort?.state?.browserDirectInput;
+    return input?.queuedKeyCount > 0 && input;
+  }, null, { timeout: 5000 });
+  const input = await handle.jsonValue();
+  expect(input.queued === true && input.lastCode === expectedKey && input.lastDown === down,
+    `${label} did not queue the expected DirectInput key`, input);
 }
 
 function assertRealKeyboardFrame(frameResult, expectedKey, expectedState, label) {
@@ -1032,6 +1033,9 @@ async function sampleViewportPixels(page, points) {
     if (gl == null) {
       return { ok: false, error: "viewport WebGL context is missing" };
     }
+    if (gl.isContextLost() || document.querySelector("#webglContextLostBanner")) {
+      return { ok: false, error: "viewport WebGL context is lost" };
+    }
     const pixels = {};
     const pixel = new Uint8Array(4);
     for (const point of samplePoints) {
@@ -1044,20 +1048,26 @@ async function sampleViewportPixels(page, points) {
   }, points);
 }
 
-async function assertRealMenuCanvasVisible(page, label) {
+async function assertRealMenuCanvasVisible(page, label, button) {
+  // The difficulty controls are lower than Single Player. Probe both edges
+  // of the button the engine actually exposes, in game (canvas) coordinates.
+  expect(button?.clickable === true && button.width > 0 && button.height > 0,
+    `${label} has no clickable button geometry`, button);
+  const { x, y, width, centerX, centerY } = button;
   const probe = await sampleViewportPixels(page, [
-    { name: "gameButtonCenter", x: 644, y: 134 },
-    { name: "gameButtonBorder", x: 540, y: 116 },
-    { name: "scaledButtonCenter", x: 1030, y: 146 },
-    { name: "scaledButtonBorder", x: 870, y: 130 },
-    { name: "scaledSecondButtonCenter", x: 1030, y: 190 },
+    { name: "buttonCenter", x: centerX, y: centerY },
+    { name: "topEdge", x: centerX, y },
+    { name: "leftEdge", x, y: centerY },
+    { name: "leftInset", x: x + 1, y: centerY },
+    { name: "rightEdge", x: x + width - 1, y: centerY },
+    { name: "rightInset", x: x + width - 2, y: centerY },
   ]);
   expect(probe.ok === true, "real MainMenu canvas pixels could not be sampled", probe);
   const coloredSamples = Object.values(probe.pixels ?? {}).filter((pixel) =>
     pixelLooksLikeMenuChrome(pixel));
-  expect(coloredSamples.length > 0,
+  expect(coloredSamples.length >= 2,
     `${label} did not render visible MainMenu pixels over the stale title screen`,
-    probe);
+    { button, probe });
   return probe;
 }
 
@@ -1346,10 +1356,10 @@ try {
   // Always-on console listener for the real-init page so that wasm stdout
   // phase markers (e.g. `cnc-port: query_drawables START ...`) survive a
   // hard wasm trap, which the JS try/catch in the bridge cannot intercept.
-  // Only echo lines tagged with the `cnc-port:` trace prefix to stay quiet.
+  // Keep the Wasm trace and graphics context failures visible in CI.
   realInitPage.on("console", (message) => {
     const text = message.text();
-    if (typeof text === "string" && text.startsWith("cnc-port:")) {
+    if (text.startsWith("cnc-port:") || /WebGL context|CONTEXT_LOST/i.test(text)) {
       console.error(`[realinit console:${message.type()}] ${text}`);
     }
   });
@@ -1358,6 +1368,19 @@ try {
   });
   await realInitPage.goto(harnessUrl, { waitUntil: "networkidle" });
   await realInitPage.waitForFunction(() => Boolean(window.CnCPort?.rpc));
+
+  // Chromium can restart the GPU during browser startup. As in the road
+  // lighting smoke, reload once before mounting assets or starting the game.
+  // A second loss or any loss in the running engine fails the pixel checks.
+  if (await realInitPage.evaluate(() =>
+    document.querySelector("#viewport")?.getContext("webgl2")?.isContextLost()
+      || Boolean(document.querySelector("#webglContextLostBanner")))) {
+    console.error("[vertical] WebGL context lost before init, reloading the empty harness once");
+    await realInitPage.waitForFunction(() =>
+      document.querySelector("#viewport")?.getContext("webgl2")?.isContextLost() === false);
+    await realInitPage.reload({ waitUntil: "networkidle" });
+    await realInitPage.waitForFunction(() => Boolean(window.CnCPort?.rpc));
+  }
 
   const realInitArchives = await buildRealInitArchives(server.url);
   console.error("[vertical] phase3 mounting");
@@ -1385,11 +1408,12 @@ try {
   const singlePlayerButton = realFrames.frame?.clientState?.mainMenu?.buttonSinglePlayer;
   const realMenuReveal = await revealRealEngineMainMenu(realInitPage, singlePlayerButton);
   await realInitPage.screenshot({ path: realInitScreenshot });
-  const realInitCanvasProbe = await assertRealMenuCanvasVisible(realInitPage, "real MainMenu reveal screenshot");
+  const realInitCanvasProbe = await assertRealMenuCanvasVisible(
+    realInitPage, "real MainMenu reveal screenshot", realMenuReveal.clickTarget.button);
 
   console.error("[vertical] phase3 real keyboard input");
   await realInitPage.keyboard.down("A");
-  await waitForBrowserDirectInputQueue(realInitPage, 1, "real MainMenu A keydown");
+  await waitForBrowserDirectInputQueue(realInitPage, directInputKeys.a, true, "real MainMenu A keydown");
   const realKeyboardDown = await runRealEngineFrames(realInitPage, 1);
   assertRealKeyboardFrame(
     realKeyboardDown,
@@ -1398,7 +1422,7 @@ try {
     "real MainMenu A keydown");
 
   await realInitPage.keyboard.up("A");
-  await waitForBrowserDirectInputQueue(realInitPage, 1, "real MainMenu A keyup");
+  await waitForBrowserDirectInputQueue(realInitPage, directInputKeys.a, false, "real MainMenu A keyup");
   const realKeyboardUp = await runRealEngineFrames(realInitPage, 1);
   assertRealKeyboardFrame(
     realKeyboardUp,
@@ -1436,7 +1460,7 @@ try {
   await realInitPage.screenshot({ path: realInitMenuClickScreenshot });
   const realInitMenuClickCanvasProbe = await assertRealMenuCanvasVisible(
     realInitPage,
-    "real MainMenu click screenshot");
+    "real MainMenu click screenshot", clickedMenu.buttonEasy);
 
   console.error("[vertical] phase3 real campaign easy click");
   const campaignBaselineDebug = clickedMenu?.debug;

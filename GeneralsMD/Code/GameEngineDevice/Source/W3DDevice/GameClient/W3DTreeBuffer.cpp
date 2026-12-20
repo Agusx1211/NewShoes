@@ -1086,11 +1086,7 @@ void W3DTreeBuffer::updateVertexBuffer(void)
 W3DTreeBuffer::~W3DTreeBuffer(void)
 {
 	freeTreeBuffers();
-	REF_PTR_RELEASE(m_treeTexture);
-	Int i;
-	for (i=0; i<MAX_TYPES; i++) {
-		REF_PTR_RELEASE(m_treeTypes[i].m_mesh);
-	}
+	clearAllTrees();
 	if (m_shadow) {
 		delete m_shadow;
 		m_shadow = NULL;
@@ -1104,26 +1100,20 @@ W3DTreeBuffer::~W3DTreeBuffer(void)
 for the trees. */
 //=============================================================================
 W3DTreeBuffer::W3DTreeBuffer(void)
+	: m_vertexTree(), m_indexTree(), m_dwTreePixelShader(0), m_dwTreeVertexShader(0),
+	  m_treeTexture(NULL), m_textureWidth(0), m_textureHeight(0),
+	  m_curNumTreeVertices(), m_curNumTreeIndices(), m_initialized(false),
+	  m_treeTypes(), m_numTreeTypes(0), m_numTiles(0), m_sourceTiles(),
+	  m_cameraLookAtVector(0, 0, 0), m_curSwayVersion(-1),
+	  m_curSwayOffset(), m_curSwayStep(), m_curSwayFactor(), m_shadow(NULL)
 {
-	memset(this, sizeof(W3DTreeBuffer), 0);
-	m_initialized = false;
-	Int i;
-	for	(i=0; i<MAX_BUFFERS; i++) {
-		m_vertexTree[i] = NULL;
-		m_indexTree[i] = NULL;
-		m_curNumTreeVertices[i]=0;
-		m_curNumTreeIndices[i]=0;
+	// A paused first frame can render before updateSway has run.
+	for (Int i=0; i<NUM_SWAY_ENTRIES; i++) {
+		m_swayOffsets[i].Set(0, 0, 0);
 	}
-	m_treeTexture = NULL;
-	m_dwTreeVertexShader = 0;
-	m_dwTreePixelShader = 0;
 	clearAllTrees();
 	allocateTreeBuffers();
 	m_initialized = true;
-	m_curSwayVersion = -1;
-
-	m_shadow = NULL;
-
 }
 
 
@@ -1283,8 +1273,16 @@ void W3DTreeBuffer::clearAllTrees(void)
 	REF_PTR_RELEASE(m_treeTexture);
 	m_curNumTreeIndices[0]=0;
 	m_anythingChanged = true;
+	m_anyPushChanged = false;
+	m_updateAllKeys = true;
+	m_isTerrainPass = false;
+	m_needToUpdateTexture = false;
 	Int i;
-	for (i=0; i<MAX_TYPES; i++) {
+	for (i=0; i<m_numTiles; i++) {
+		REF_PTR_RELEASE(m_sourceTiles[i]);
+	}
+	m_numTiles = 0;
+	for (i=0; i<m_numTreeTypes; i++) {
 		REF_PTR_RELEASE(m_treeTypes[i].m_mesh);
 	}
 	for (i=0; i<PARTITION_WIDTH_HEIGHT*PARTITION_WIDTH_HEIGHT; i++) {
@@ -1347,17 +1345,14 @@ Int W3DTreeBuffer::addTreeType(const W3DTreeDrawModuleData *data)
 {
 	if (m_numTreeTypes>=MAX_TYPES) {
 		DEBUG_CRASH(("Too many kinds of trees in map.  Reduce kinds of trees, or raise tree limit. jba."));
-		return 0;
+		return DELETED_TREE_TYPE;
 	}
-	m_needToUpdateTexture = true;
-
-	m_treeTypes[m_numTreeTypes].m_mesh = NULL;
 
 	RenderObjClass *robj=WW3DAssetManager::Get_Instance()->Create_Render_Obj(data->m_modelName.str());
 
 	if (robj==NULL) {
 		DEBUG_CRASH(("Unable to find model for tree %s\n", data->m_modelName.str()));
-		return 0;
+		return DELETED_TREE_TYPE;
 	}
 	AABoxClass box;
 
@@ -1365,20 +1360,24 @@ Int W3DTreeBuffer::addTreeType(const W3DTreeDrawModuleData *data)
 	Vector3 offset(0,0,0);
 	if (robj->Class_ID() == RenderObjClass::CLASSID_HLOD) {
 		RenderObjClass *hlod = robj;
-		robj = hlod->Get_Sub_Object(0);
+		robj = hlod->Get_Num_Sub_Objects() > 0 ? hlod->Get_Sub_Object(0) : NULL;
+		if (!robj) {
+			REF_PTR_RELEASE(hlod);
+			return DELETED_TREE_TYPE;
+		}
 		const Matrix3D xfm = robj->Get_Bone_Transform(0);
 		xfm.Get_Translation(&offset);
 		REF_PTR_RELEASE(hlod);
 	}
 
-	if (robj->Class_ID() == RenderObjClass::CLASSID_MESH)
-		m_treeTypes[m_numTreeTypes].m_mesh = (MeshClass*)robj;
-
-	if (m_treeTypes[m_numTreeTypes].m_mesh==NULL) {
+	if (robj->Class_ID() != RenderObjClass::CLASSID_MESH) {
+		REF_PTR_RELEASE(robj);
 		DEBUG_CRASH(("Tree %s is not simple mesh. Tell artist to re-export. Don't Ignore!!!\n", data->m_modelName.str()));
-		return 0;
+		return DELETED_TREE_TYPE;
 	}
 
+	m_treeTypes[m_numTreeTypes].m_mesh = static_cast<MeshClass *>(robj);
+	m_needToUpdateTexture = true;
 	Int numVertex = m_treeTypes[m_numTreeTypes].m_mesh->Peek_Model()->Get_Vertex_Count();
 	Vector3 *pVert = m_treeTypes[m_numTreeTypes].m_mesh->Peek_Model()->Get_Vertex_Array();
 
@@ -1467,7 +1466,18 @@ void W3DTreeBuffer::addTree(DrawableID id, Coord3D location, Real scale, Real an
 	m_trees[m_numTrees].pushAsideDelta = 0;
 	m_trees[m_numTrees].pushAsideCos = 1;
 	m_trees[m_numTrees].pushAsideSin = 1;
-	m_trees[m_numTrees].m_toppleState = TOPPLE_UPRIGHT;
+	// Version 1 serializes these fields even for an upright tree. A reused
+	// slot must not inherit the previous tree's physics or transform.
+	TTree &tree = m_trees[m_numTrees];
+	tree.m_toppleState = TOPPLE_UPRIGHT;
+	tree.m_angularVelocity = 0;
+	tree.m_angularAcceleration = 0;
+	tree.m_angularAccumulation = 0;
+	tree.m_toppleDirection.set(0, 0, 0);
+	tree.m_options = 0;
+	tree.m_mtx.Make_Identity();
+	tree.m_mtx.Set_Translation(tree.location);
+	tree.m_sinkFramesLeft = 0;
 	m_numTrees++;
 }
 
@@ -1480,7 +1490,7 @@ Bool W3DTreeBuffer::updateTreePosition(DrawableID id, Coord3D location, Real ang
 {
 	Int i;
 	for (i=0; i<m_numTrees; i++) {
-		if (m_trees[i].drawableID == id) {
+		if (m_trees[i].drawableID == id && m_trees[i].treeType >= 0) {
 			m_trees[i].location = Vector3(location.x, location.y, location.z);
 			m_trees[i].sin = WWMath::Sin(angle);
 			m_trees[i].cos = WWMath::Cos(angle);
@@ -1506,7 +1516,7 @@ void W3DTreeBuffer::pushAsideTree(DrawableID id, const Coord3D *pusherPos,
 {
 	Int i;
 	for (i=0; i<m_numTrees; i++) {
-		if (m_trees[i].drawableID == id) {
+		if (m_trees[i].drawableID == id && m_trees[i].treeType >= 0) {
 			UnsignedInt lastFrame = m_trees[i].lastFrameUpdated;
 			m_trees[i].lastFrameUpdated = TheGameLogic->getFrame();
 			if(m_trees[i].pushAsideSource == pusherID) {
@@ -1565,6 +1575,7 @@ void W3DTreeBuffer::drawTrees(CameraClass * camera, RefRenderObjListIterator *pD
 	}
 	Vector3 swayFactor[MAX_SWAY_TYPES];
 	for (i=0; i<MAX_SWAY_TYPES; i++) {
+		swayFactor[i].Set(0, 0, 0);
 		if (!pause) {
 			m_curSwayOffset[i] += m_curSwayStep[i];
 			if (m_curSwayOffset[i] > NUM_SWAY_ENTRIES-1) {
@@ -1998,8 +2009,7 @@ void W3DTreeBuffer::xfer( Xfer *xfer )
 
 	// Save trees. [8/11/2003]
 	for	(i=0; i<numTrees; i++) {
-		TTree tree;
-		memset(&tree, 0, sizeof(tree));
+		TTree tree = {};
 		AsciiString modelName;
 		AsciiString modelTexture;
 		Int treeType = DELETED_TREE_TYPE;
@@ -2047,12 +2057,16 @@ void W3DTreeBuffer::xfer( Xfer *xfer )
 		if (xfer->getXferMode() == XFER_LOAD && treeType != DELETED_TREE_TYPE && treeType < m_numTreeTypes) {
 			Coord3D pos;
 			pos.set(tree.location.X, tree.location.Y, tree.location.Z);
-			Real angle = 0;
-			addTree(tree.drawableID, pos, tree.scale, angle, 0, m_treeTypes[treeType].m_data);
-			if (m_numTrees) {
-				TTree *curTree = &m_trees[m_numTrees-1];
+			const Int index = m_numTrees;
+			addTree(tree.drawableID, pos, tree.scale, 0, 0, m_treeTypes[treeType].m_data);
+			if (m_numTrees > index) {
+				TTree *curTree = &m_trees[index];
+				// Restore the saved components without a lossy angle conversion.
+				curTree->sin = tree.sin;
+				curTree->cos = tree.cos;
 				curTree->m_angularAcceleration = tree.m_angularAcceleration;
 				curTree->m_angularVelocity = tree.m_angularVelocity;
+				curTree->m_angularAccumulation = tree.m_angularAccumulation;
 				curTree->m_toppleDirection = tree.m_toppleDirection;
 				curTree->m_toppleState = tree.m_toppleState;
 				curTree->m_options = tree.m_options;

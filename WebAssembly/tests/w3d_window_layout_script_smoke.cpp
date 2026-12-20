@@ -49,6 +49,7 @@
 #include "GameClient/GameWindow.h"
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/GadgetComboBox.h"
+#include "GameClient/GadgetListBox.h"
 #include "GameClient/GadgetSlider.h"
 #include "GameClient/GadgetStaticText.h"
 #include "GameClient/GlobalLanguage.h"
@@ -839,6 +840,91 @@ const char *unknown_gadget_window_script()
 		"END\n";
 }
 
+bool exercise_list_box_rows(GameWindow *parent)
+{
+	WinInstanceData instance;
+	instance.m_style = GWS_SCROLL_LISTBOX;
+	ListboxData data = {};
+	data.listLength = 4;
+	data.columns = 2;
+	data.columnWidthPercentage = NEW Int[2];
+	data.columnWidthPercentage[0] = data.columnWidthPercentage[1] = 50;
+	GameWindow *box = TheWindowManager->gogoGadgetListBox(parent, WIN_STATUS_ENABLED,
+		0, 0, 240, 100, &instance, &data, parent->winGetFont(), FALSE);
+	if (!expect(box != nullptr, "list box creation failed")) return false;
+	auto *list = static_cast<ListboxData *>(box->winGetUserData());
+	auto append = [&](const wchar_t *text) {
+		return GadgetListBoxAddEntryText(box, UnicodeString(text), 0, -1, 0);
+	};
+	bool ok = expect(GadgetListBoxGetBottomVisibleEntry(box) == 0 && !GadgetListBoxIsFull(box),
+		"empty list should have no visible content");
+	append(L"first");
+	append(L"last");
+	GadgetListBoxAddEntryText(box, UnicodeString(L"detail"), 0, 1, 1);
+	Int marker = 123;
+	GadgetListBoxSetItemData(box, &marker, 1, 1);
+	GadgetListBoxSetSelected(box, 1);
+	GadgetListBoxAddEntryText(box, UnicodeString(L"middle"), 0, 1, 0, FALSE);
+	ok = expect(list->endPos == 3 && list->selectPos == 2 &&
+		GadgetListBoxGetItemData(box, 2, 1) == &marker,
+		"insertion should move both columns and the selected index") && ok;
+	TheWindowManager->winSendSystemMsg(box, GLM_DEL_ENTRY, 1, 0);
+	ok = expect(list->endPos == 2 && list->insertPos == 2 && list->selectPos == 1 &&
+		list->listData[2].cell == nullptr && list->listData[2].listHeight == 0,
+		"deletion should leave no cells or height in the old tail") && ok;
+	append(L"appended");
+	ok = expect(GadgetListBoxGetText(box, 1, 0) == UnicodeString(L"last") &&
+		GadgetListBoxGetText(box, 1, 1) == UnicodeString(L"detail") &&
+		GadgetListBoxGetItemData(box, 1, 1) == &marker && !GadgetListBoxGetItemData(box, 2, 1),
+		"appending to a vacated row should leave its former contents independent") && ok;
+	TheWindowManager->winSendSystemMsg(box, GLM_DEL_ENTRY, 2, 0);
+	ok = expect(list->listData[2].cell == nullptr, "deleting the last row left a dangling pointer") && ok;
+	GadgetListBoxAddEntryImage(box, nullptr, 1, 0, 17, 17, FALSE);
+	ok = expect(list->endPos == 3 && list->selectPos == 2 &&
+		GadgetListBoxGetItemData(box, 2, 1) == &marker && GadgetListBoxGetText(box, 1).isEmpty(),
+		"inserting an image row should preserve existing rows and move their selections") && ok;
+	GadgetListBoxAddEntryText(box, UnicodeString(L"caption"), 0, 1, 0);
+	ok = expect(GadgetListBoxGetText(box, 1) == UnicodeString(L"caption"),
+		"text should be able to replace an image cell") && ok;
+	TheWindowManager->winSendSystemMsg(box, GLM_DEL_ENTRY, 1, 0);
+	GadgetListBoxSetListLength(box, 3);
+	ok = expect(list->endPos == 2 && list->selectPos == 1, "shrinking capacity should not add empty rows") && ok;
+	append(L"third");
+	GadgetListBoxAddMultiSelect(box);
+	const Int all[] = { 0, 1, 2 };
+	GadgetListBoxSetSelected(box, all, 3);
+	ok = expect(list->selections[2] == 2 && list->selections[3] == -1,
+		"a full selection still needs a terminator") && ok;
+	TheWindowManager->winSendSystemMsg(box, GLM_SCROLL_BUFFER, 1, 0);
+	ok = expect(list->endPos == 2 && list->selections[0] == 0 && list->selections[1] == 1 &&
+		list->selections[2] == -1 && list->listData[2].cell == nullptr,
+		"scroll should retain exactly the selections on surviving rows") && ok;
+	TheWindowManager->winSendSystemMsg(box, GLM_DEL_ENTRY, 0, 0);
+	ok = expect(list->selections[0] == 0 && list->selections[1] == -1,
+		"deletion should compact the selection list") && ok;
+	GadgetListBoxReset(box);
+	ok = expect(list->endPos == 0 && list->selections[0] == -1 && append(L"reused") == 0,
+		"reset should leave a reusable empty list") && ok;
+	ok = expect(GadgetListBoxGetText(box, 1, 0).isEmpty() &&
+		GadgetListBoxGetItemData(box, 0, 2) == nullptr,
+		"empty rows and out-of-range columns should have no contents") && ok;
+	append(L"second");
+	GadgetListBoxSetSelected(box, 1);
+	append(L"third");
+	ok = expect(list->selections[0] == 1, "an append should preserve other selections") && ok;
+	list->autoPurge = TRUE;
+	list->autoScroll = TRUE;
+	list->displayHeight = 1;
+	ok = expect(append(L"fourth") == 2 && list->endPos == 3 && list->selections[0] == 0 &&
+		GadgetListBoxGetText(box, 0) == UnicodeString(L"second") &&
+		GadgetListBoxGetText(box, 2) == UnicodeString(L"fourth"),
+		"auto-purge should append in bounds even when one row fills the viewport") && ok;
+	GadgetListBoxSetListLength(box, 1);
+	ok = expect(list->endPos == 1 && GadgetListBoxGetText(box, 0) == UnicodeString(L"second"),
+		"shrinking across live rows should preserve only the retained cells") && ok;
+	return ok;
+}
+
 bool exercise_w3d_layout_script()
 {
 	bool ok = true;
@@ -918,6 +1004,7 @@ bool exercise_w3d_layout_script()
 			"parseScreenRect did not create the expected root geometry") && ok;
 		ok = expect(BitTest(root->winGetStatus(), WIN_STATUS_ENABLED),
 			"parseStatus did not preserve WIN_STATUS_ENABLED") && ok;
+		ok = exercise_list_box_rows(root) && ok;
 	}
 
 	if (layout != nullptr) {

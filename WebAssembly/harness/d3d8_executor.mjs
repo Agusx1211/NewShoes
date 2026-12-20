@@ -21,6 +21,8 @@ import { resolveShaderTier } from "./shader-tier-config.mjs";
 //
 // env contract (createD3D8Executor):
 //   canvas          HTMLCanvasElement | OffscreenCanvas (required)
+//   presentationCanvas  visible HTML canvas when the page executor draws to a scratch canvas
+//   forwardGammaRamp    worker callback to deliver the owned ramp to the page
 //   gl              existing WebGL2 context for that canvas; if undefined the
 //                   executor creates one (worker path)
 //   s3tc            optional WEBGL_compressed_texture_s3tc handle (re-derived
@@ -36,6 +38,7 @@ import { resolveShaderTier } from "./shader-tier-config.mjs";
 //   getModule       () -> emscripten Module (reserved; EM_JS-side caches live
 //                   on the Module of the engine realm)
 //   preserveDrawingBuffer  optional override for the self-created-context path
+//   forwardContextLoss     worker callback to notify the page of a lost context
 //   dom             optional { stateNode, framesNode, ... } (reserved for the
 //                   worker realm; unused today — DOM access is typeof-guarded)
 //
@@ -95,42 +98,43 @@ let d3d8GpuFrameDisjointSamples = 0;
 // long-blocked main threads; every GL call afterwards silently no-ops and the
 // canvas turns permanently black). Full resource restoration is not
 // implemented, so surface the loss loudly instead of rendering black forever.
-let webglContextLost = false;
 let webglContextLossAt = null;
 function showWebglContextLostBanner() {
-  if (typeof document === "undefined") {
-    return; // worker realm: loss is still recorded + logged, no DOM banner
-  }
   let banner = document.querySelector("#webglContextLostBanner");
   if (!banner) {
-    banner = document.createElement("div");
+    banner = document.createElement("button");
+    banner.type = "button";
     banner.id = "webglContextLostBanner";
     banner.style.cssText = [
-      "position:fixed", "top:0", "left:0", "right:0", "z-index:99999",
+      "position:fixed", "top:0", "left:0", "width:100%", "z-index:99999",
       "background:#8b0000", "color:#fff", "font:600 15px system-ui,sans-serif",
       "padding:10px 14px", "text-align:center", "cursor:pointer",
     ].join(";");
     banner.textContent =
-      "Graphics context was lost (browser reclaimed the GPU) — tap here to reload the game.";
+      "Graphics context was lost. Reload the game. Unsaved progress will be lost.";
     banner.addEventListener("click", () => globalThis.location.reload());
-    document.body.appendChild(banner);
+    // The launcher enters fullscreen on #desktop. A sibling would be hidden.
+    (document.querySelector("#desktop") ?? document.body).appendChild(banner);
   }
+}
+function recordWebglContextLoss(at) {
+  if (webglContextLossAt !== null) return;
+  webglContextLossAt = at;
+  harnessState.graphics = { ...harnessState.graphics, contextLost: true };
+  if (env.forwardContextLoss) env.forwardContextLoss(at);
+  else if (typeof document !== "undefined") showWebglContextLostBanner();
+  recordLog("webgl context lost", { at });
 }
 canvas.addEventListener("webglcontextlost", (event) => {
   // preventDefault keeps a future contextrestored possible per spec; we still
   // require a reload (resources are gone), but it stops some UAs from tearing
   // the page down harder.
   event.preventDefault();
-  webglContextLost = true;
-  webglContextLossAt = new Date().toISOString();
+  recordWebglContextLoss(new Date().toISOString());
   try {
     console.error("[cnc-port] WebGL context LOST at", webglContextLossAt,
       "- canvas will be black until reload");
   } catch (_error) { /* ignore */ }
-  try { showWebglContextLostBanner(); } catch (_error) { /* ignore */ }
-  try {
-    recordLog("webgl context lost", { at: webglContextLossAt });
-  } catch (_error) { /* recordLog not defined yet during early evaluation */ }
 });
 canvas.addEventListener("webglcontextrestored", () => {
   try {
@@ -1823,8 +1827,9 @@ function applyD3D8GammaTableFunction(node, ramp) {
 }
 
 function applyD3D8GammaFilter(ramps, enabled) {
+  const target = env.presentationCanvas ?? canvas;
   if (!enabled) {
-    canvas.style.filter = "";
+    target.style.filter = "";
     return "";
   }
   const nodes = ensureD3D8GammaFilterNodes();
@@ -1832,11 +1837,15 @@ function applyD3D8GammaFilter(ramps, enabled) {
   applyD3D8GammaTableFunction(nodes.green, ramps.green);
   applyD3D8GammaTableFunction(nodes.blue, ramps.blue);
   const cssFilter = `url(#${D3D8_GAMMA_FILTER_ID})`;
-  canvas.style.filter = cssFilter;
+  target.style.filter = cssFilter;
   return cssFilter;
 }
 
 function setD3D8GammaRamp(payload = {}) {
+  if (typeof document === "undefined") {
+    if (env.forwardGammaRamp) return env.forwardGammaRamp(payload);
+    throw new Error("D3D8 gamma presentation requires a page canvas");
+  }
   const red = copyD3D8GammaRampChannel(payload.red);
   const green = copyD3D8GammaRampChannel(payload.green);
   const blue = copyD3D8GammaRampChannel(payload.blue);
@@ -1959,7 +1968,7 @@ function refreshCanvasState(displaySize = getCanvasDisplaySize()) {
     ...previousGraphics,
     api: gl ? "webgl2" : "2d-fallback",
     ok: Boolean(gl),
-    contextLost: gl ? gl.isContextLost() : false,
+    contextLost: webglContextLossAt !== null || (gl ? gl.isContextLost() : false),
     drawingBufferWidth: gl ? gl.drawingBufferWidth : canvas.width,
     drawingBufferHeight: gl ? gl.drawingBufferHeight : canvas.height,
     // The ~150-field perf summary is too expensive to rebuild on the clear/draw
@@ -18212,7 +18221,8 @@ function paintD3D8DrawIndexed(payload = {}) {
     d3d8TerrainShroudUvScaleBias,
     // mutable executor state, exposed as getters
     d3d8DiagLevelValue: () => d3d8DiagLevel,
-    webglContextLost: () => webglContextLost,
+    recordWebglContextLoss,
+    webglContextLost: () => webglContextLossAt !== null,
     webglContextLossAt: () => webglContextLossAt,
     // loadWasmModule wires the wasm-side bound-draw-diagnostics cwrap here
     setBoundDrawDiagnosticsSetter: (fn) => { d3d8BoundDrawDiagnosticsSetter = fn; },

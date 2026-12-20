@@ -1,6 +1,6 @@
 {
   "schema": "project-new-shoes/public-project/v1",
-  "reviewedAt": "2026-07-25",
+  "reviewedAt": "2026-12-19",
   "maxReviewAgeDays": 90,
   "site": {
     "name": "Project New Shoes",
@@ -26,15 +26,19 @@
       "name": "Install and launch a local copy",
       "status": "supported",
       "summary": "The launcher imports a complete English Generals and Zero Hour installation or the complete original media set without uploading retail files.",
-      "reviewedAt": "2026-07-17",
+      "reviewedAt": "2026-12-19",
       "details": [
         "The browser launcher can inspect either a complete English Generals and Zero Hour installation or the complete original Generals and Zero Hour disc-image or media set. Folder and media selection always require an explicit action by the person using the browser.",
+        "If both games contain Music.big, keep their folders separate and select the parent folder that contains both installations. The launcher needs the original Generals music archive.",
         "The launcher reads and validates required files locally. It can parse supported ISO and disc-image layouts, extract required Cabinet members, and install the needed BIG archives into the browser's Origin Private File System (OPFS). The installed game remains associated with that browser profile and site origin.",
         "After installation, the browser desktop exposes the Zero Hour launcher, game library, settings, files, mods, save and replay management, device transfer, diagnostics, project information, and a small collection of auxiliary browser games.",
         "On phones, the launcher uses portrait- and short-landscape layouts with touch-sized window controls, a readable Start app drawer, reachable desktop shortcuts, scrollable task switching, dynamic viewport sizing, and safe-area-aware edges. Larger screens retain the desktop window-management layout."
       ],
       "evidence": [
         "WebAssembly/harness/launcher-asset-manager.mjs",
+        "WebAssembly/harness/launcher-archive-specs.js",
+        "WebAssembly/harness/launcher-asset-worker.js",
+        "WebAssembly/harness/launcher_polish_browser_smoke.mjs",
         "WebAssembly/harness/opfs_realm_files.mjs",
         "WebAssembly/harness/opfs_realm_files_unit.mjs",
         "WebAssembly/harness/game-data-store.mjs",
@@ -47,7 +51,7 @@
       "name": "Play Zero Hour",
       "status": "supported",
       "summary": "The original Zero Hour shell boots and playable skirmishes run against the original AI through the engine's real simulation and input paths.",
-      "reviewedAt": "2026-09-23",
+      "reviewedAt": "2026-12-19",
       "details": [
         "Players use the original menus, mouse, keyboard, touch controls, selection, building, production, movement, camera, and combat behavior. This is the actual C++ engine compiled for WebAssembly rather than reimplemented gameplay.",
         "Midgame optimizations reduce repeated AI cleanup and spatial-search work while retaining the original simulation update order, targeting order, and distance rules. Guard searches skip irrelevant allied cells, and queued rendering reuses overlapping particle vertex data without changing effects or draw order. Frame rate remains dependent on battle size, browser, and hardware.",
@@ -87,7 +91,7 @@
       "name": "Play on a touch screen",
       "status": "in_testing",
       "summary": "Phone and tablet layouts map selection, contextual orders, direct map-like camera navigation, hotkeys, and text entry onto touch controls that feed the engine's original input paths.",
-      "reviewedAt": "2026-07-20",
+      "reviewedAt": "2026-12-19",
       "details": [
         "A one-finger tap selects or activates, while a one-finger drag directly grabs and moves an unobstructed tactical-map surface without rotating it. The engine reports live UI drag blockers so sliders, lists, minimaps, command controls, and shell screens retain their original left-drag behavior. Moving two fingers together provides marquee selection, pinching two fingers zooms, and twisting three fingers rotates; stationary or released fingers do not leave camera velocity active. A hold, stationary two-finger tap, or armed Order button provides a right click. Explicit Cancel, text, help, camera, modifier, control-group, function, navigation, punctuation, and numeric-keypad controls make keyboard-only actions reachable.",
         "Visible original-engine text-entry rectangles are relayed to the browser so tapping one can open the device keyboard during the touch event. Browsers with the Virtual Keyboard API use overlay mode; other mobile browsers keep the game canvas at its pre-keyboard geometry and move only the text proxy above the visible keyboard.",
@@ -110,7 +114,7 @@
       "name": "Connect a remote playing agent",
       "status": "experimental",
       "summary": "An optional authenticated bridge exposes human-accessible shell and match information plus semantic direct controls to a separately operated agent.",
-      "reviewedAt": "2026-07-17",
+      "reviewedAt": "2026-12-19",
       "details": [
         "Before launch, a person can open the Windows-style Remote Agent app, enable it, and stage the WebRTC URL, browser credential, session ID, and fixed Global or Camera play mode printed by a separately running Go bridge. The hosted HTTPS page and bridge connect outward through an encrypted peer-to-peer data channel; the project relay forwards only end-to-end-encrypted SDP/ICE signaling and never carries agent requests, responses, or gameplay data. The app remembers non-secret settings, offers explicit device-local browser-token storage, and can authenticate a connection test without registering a playable session. When disabled, the browser does not import the runtime adapter or create an agent socket, peer connection, polling loop, or reconnect timer.",
         "The bridge uses distinct random browser and REST credentials by default. Its authenticated REST API covers shell UI, HUD messages, fog-safe world, terrain and minimap observations, compact reusable capability dictionaries, bounded tactical event streams, and semantic selection, production, upgrade, special-power, construction, movement, combat, camera, and chat actions. Engine observation and actions retain the original simulation and input paths rather than replacing gameplay with a harness implementation.",
@@ -134,7 +138,7 @@
       "name": "Campaign and Generals Challenge",
       "status": "in_testing",
       "summary": "These modes enter through the real engine and remain under active breadth, mission-flow, and cutscene validation.",
-      "reviewedAt": "2026-07-14",
+      "reviewedAt": "2026-12-19",
       "details": [
         "The relevant original menus, scripts, maps, AI, and mission systems are part of the same engine used for skirmish. Individual paths may work without implying complete coverage of every faction, mission, objective transition, movie, or ending.",
         "Agents and support answers should describe these modes as in active validation and check the live issue tracker before promising a specific mission or long-session outcome."
@@ -149,7 +153,7 @@
       "name": "Configure LLM commanders",
       "status": "experimental",
       "summary": "Named OpenAI-compatible models can hold an exclusive strategy lease for a computer slot while the original engine executes bounded semantic production, force, mission, and tactical requests.",
-      "reviewedAt": "2026-07-15",
+      "reviewedAt": "2026-12-19",
       "details": [
         "The launcher's LLM AI Manager stores named commander profiles with an endpoint, model, API key, thinking effort, context size, strategic mandate, explicit tool adapter, planning interval, fallback policy, and hard routine-observation, tool-result, and recent-context budgets. It loads available models, offers a provider-reported context limit without overwriting an explicit manual value, and runs staged reachability, model, context, query, and exact tool-call diagnostics through the same native streaming request path used in a match. A saved profile appears as a computer-player choice in the original Skirmish and LAN setup screens.",
         "In skirmish, the LLM and classic strategic directors are mutually exclusive. The LLM lease disables automatic classic building, team, upgrade, skill, target, and mission selection while controller-neutral original-engine machinery continues accepted build-list placement, work orders, factory queues, team completion, scripts, pathfinding, combat, and deterministic game messages. Semantic tools set priorities, query legal build options, request structures, upgrades, and forces, explicitly evacuate contained forces through an advertised owned transport, garrison, or tunnel source, assign stable squads or the currently advertised unassigned commandable combat reserves to persistent missions, inspect jobs and bounded entities, and query bounded map regions. Combat-force and contact handle prefixes are accepted without case sensitivity. Builders and harvesters remain outside managed squad missions unless the model deliberately selects exact IDs through the low-level order tool. A retained classic fallback starts only after an explicit recorded ownership transfer.",
@@ -171,10 +175,11 @@
       "name": "Graphics, audio, and movies",
       "status": "in_testing",
       "summary": "WebGL2, Web Audio, and browser-side Bink integration carry the original engine's rendering, sound, and movie requests, with continuing fidelity and coverage work.",
-      "reviewedAt": "2026-09-13",
+      "reviewedAt": "2026-12-19",
       "details": [
         "The Direct3D 8-shaped renderer maps the original rendering path to WebGL2. The default enhanced tier translates shipped shader model 1.1 programs to GLSL ES, while a classic tier generates fixed-function-style shaders for comparison and fallback. Terrain, objects, UI, particles, effects, render targets, and common scenes work; fidelity and performance fixes continue.",
         "Radar blips share texture updates, shadow volumes avoid unnecessary temporary index uploads, and unchanged HUD text reuses its rendering resources. Buffer changes and texture releases retain queued draws that do not use the changed resource. These optimizations preserve draw order, resource lifetimes, text and radar pixels, shadow depth and stencil behavior, clipping, and visible flat shading.",
+        "The in-game gamma slider adjusts the visible game canvas. The launcher restores the saved brightness when the game starts again.",
         "Engine-driven music, speech, streams, and two-dimensional and three-dimensional samples play through Web Audio. The mixer retains the engine's category and positional intent at the browser boundary.",
         "Original Bink movie ownership remains in the game path. Hosted builds use a focused on-device decoder for supported classic Bink content selected from the player's own files. Broader mission and playback coverage remains ongoing."
       ],
@@ -184,10 +189,12 @@
         "GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/W3DDisplayString.cpp",
         "WebAssembly/harness/d3d8_executor.mjs",
         "WebAssembly/harness/d3d8_shadow_indices_smoke.mjs",
+        "WebAssembly/harness/threaded_context_loss_smoke.mjs",
         "WebAssembly/harness/d3d8_dxt_cpu_fallback_unit.mjs",
         "WebAssembly/harness/d3d8_dxt_cpu_fallback_browser_smoke.mjs",
         "WebAssembly/harness/d3d8_sm1_transform_switch_smoke.mjs",
         "WebAssembly/harness/threaded_frame_flush_smoke.mjs",
+        "WebAssembly/harness/threaded_gamma_smoke.mjs",
         "WebAssembly/harness/skirmish_start_smoke.mjs",
         "WebAssembly/harness/terrain_culling_orientation_probe.mjs",
         "WebAssembly/harness/real_audio_event_smoke.mjs",
@@ -199,7 +206,7 @@
       "name": "Use and manage mods",
       "status": "supported",
       "summary": "The Mod Manager handles engine-data archives and common package containers while explicitly rejecting native components that WebAssembly cannot run.",
-      "reviewedAt": "2026-07-26",
+      "reviewedAt": "2026-12-19",
       "details": [
         "The Mod Manager accepts BIG archives, loose engine-data folders, and downloaded ZIP, 7z, RAR, NSIS, and Clickteam Install Creator packages. Installer packages are decoded as data and never executed. Native DLL or executable components cannot run in the WebAssembly engine and are reported as unsupported rather than silently treated as working.",
         "Players can enable multiple mods, choose archive options, and order them. Later archives and mods retain the engine's normal override precedence. Ordered content hashes produce an exact launch-configuration identity.",
@@ -221,7 +228,7 @@
       "name": "Install and manage custom maps",
       "status": "supported",
       "summary": "The Map Manager installs standard community map archives and folders into the original engine's configuration-isolated User Maps library.",
-      "reviewedAt": "2026-07-25",
+      "reviewedAt": "2026-12-19",
       "details": [
         "The browser desktop accepts ZIP, 7z, RAR, standalone MAP files, and selected folders using the standard MapName/MapName.map layout. Archives are inspected and extracted locally; map files are not uploaded.",
         "Imported maps are written as loose files under the active launch configuration's real Zero Hour user-data Maps directory. The manager lists and removes those folders and invalidates the original engine's generated MapCache.ini after changes, so the original User Maps discovery and loading path remains the owner of gameplay behavior.",
@@ -244,14 +251,16 @@
       "name": "Manage saves and replays",
       "status": "in_testing",
       "summary": "The desktop imports, exports, copies, and deletes configuration-isolated saves and replays; real round trips have focused coverage while broad long-session reliability continues to mature.",
-      "reviewedAt": "2026-07-14",
+      "reviewedAt": "2026-12-19",
       "details": [
         "The browser desktop can browse, import, export, copy, and delete saves and replays in the configuration-specific user-data folders. Compatibility copying is explicit and does not alter the source file.",
-        "Real in-game save, load, and replay paths have focused integration coverage. Campaign breadth, long sessions, version transitions, and uncommon mod combinations remain active validation areas, so current issues should be checked before promising a particular edge case."
+        "Real in-game save, load, and replay paths have focused integration coverage. Some recorded battles can fall out of sync during playback, including large modded matches. Campaign breadth, long sessions, version transitions, and uncommon mod combinations remain active validation areas, so current issues should be checked before promising a particular edge case."
       ],
       "evidence": [
         "WebAssembly/harness/save_load_game_smoke.mjs",
         "WebAssembly/harness/replay_desktop_transfer_smoke.mjs",
+        "docs/contra-replay-performance.md",
+        "docs/shockwave-replay-performance.md",
         "WebAssembly/harness/replay-file-store.mjs"
       ]
     },
@@ -260,7 +269,7 @@
       "name": "Play peer-to-peer multiplayer",
       "status": "experimental",
       "summary": "The original UDP and lockstep protocol runs over direct WebRTC data channels, with decentralized discovery and continuing determinism and connectivity hardening.",
-      "reviewedAt": "2026-07-18",
+      "reviewedAt": "2026-12-19",
       "details": [
         "The project-operated Nostr relay and four deterministic public fallbacks are used for decentralized peer discovery and encrypted connection negotiation, not to relay the match itself. Discovery continues when any one configured relay is reachable. Game traffic flows through direct WebRTC data channels when a connection is established.",
         "Players choose the same room in Settings > Multiplayer, choose a commander name, launch Zero Hour, and use Multiplayer > Anonymous in the original UI. Ranked is reserved for a future service and currently shows a native coming-soon notice. Peers must use the same exact game and ordered mod composition. An empty room value keeps play offline.",
@@ -282,7 +291,7 @@
       "name": "Transfer owned data to another device",
       "status": "experimental",
       "summary": "A user-confirmed encrypted flow transfers an installed game, selected mods and order, saves, and replays between two devices controlled by the owner.",
-      "reviewedAt": "2026-07-18",
+      "reviewedAt": "2026-12-19",
       "details": [
         "Both devices must be controlled by the owner, and the UI requires an explicit ownership confirmation. The transfer is a convenience for the user's own legally owned data; it is not a public download or redistribution service.",
         "The sending and receiving browsers negotiate through the project-operated Nostr relay and deterministic public fallbacks, then send the encrypted transfer directly over WebRTC. The Nostr relays do not carry installed archives or user files. Browser storage and network conditions still determine whether a large transfer can complete."
@@ -299,13 +308,15 @@
       "name": "Configure and diagnose the runtime",
       "status": "supported",
       "summary": "The launcher exposes display, shader, camera, cursor, performance, multiplayer, storage, hardware, and issue-capture interfaces.",
-      "reviewedAt": "2026-07-20",
+      "reviewedAt": "2026-12-19",
       "details": [
         "The desktop exposes resolution, windowed or fullscreen presentation, enhanced or classic shaders, camera zoom, original game cursors, performance overlay options, graphics diagnostics, multiplayer diagnostics, browser storage, and a live browser and hardware capability report. Original cursor frames are decoded locally from the user-owned game files into browser-standard images, retain their original hotspots and animation timing, and are preloaded before presentation.",
         "The issue recorder can capture a screenshot, annotations, browser and runtime logs, input and state evidence, and an optional short video into a .cncdump.json package. Long captures are serialized in bounded chunks instead of one giant JavaScript string. Diagnostics remain local until the user explicitly saves or uploads a dump.",
         "Detailed multiplayer capture is opt-in because it can be large. Credentials and discovery secrets are excluded from dumps. Reports should never include retail archives, disc images, product keys, or private credentials."
       ],
       "evidence": [
+        "WebAssembly/harness/analytics.mjs",
+        "WebAssembly/harness/analytics_unit.mjs",
         "WebAssembly/harness/issue-recorder.mjs",
         "WebAssembly/harness/issue_recorder_unit.mjs",
         "WebAssembly/harness/issue_recorder_ui_smoke.mjs",
@@ -348,14 +359,14 @@
   "privacy": {
     "paragraphs": [
       "Retail assets selected in the launcher are read locally and stored locally in the browser profile. They are not uploaded to Project New Shoes. Installed archives, mods, custom maps, saves, replays, preferences, and generated movie cache files live under browser-managed origin storage.",
-      "The settings UI provides an anonymous analytics preference. Documented analytics are limited to broad feature, reliability, setting-category, and performance-bucket events. They exclude filenames, paths, disc labels, game data, save content, free text, issue dumps, and precise hardware or storage values. Global Privacy Control or Do Not Track disables analytics automatically, and advertising features are disabled.",
+      "On the production site, Google Analytics is on by default. You can turn it off in Settings > Privacy. Documented analytics are limited to broad feature, reliability, setting-category, and performance-bucket events. They exclude filenames, paths, disc labels, game data, save content, free text, issue dumps, and precise hardware or storage values. Global Privacy Control or Do Not Track disables analytics automatically, and advertising features are disabled.",
       "Imported mod installers are parsed, not executed. Native code found in a mod is not compatible with the WebAssembly engine. Browser origin data can be removed through the launcher or browser site-data controls, but deleting it can remove the installed game, mods, saves, and settings.",
       "Remote Agent is explicitly opt-in and uses separate browser and REST credentials. The browser credential stays in page memory by default and is stored in origin-local browser storage only when the operator explicitly enables device-local remembering. Turning that option off erases the saved token. The credential is never put in a URL and is excluded from public status and issue dumps. WebRTC signaling uses a one-way token-derived room and separately derived end-to-end encryption key; the project signaling relay cannot read SDP/ICE or agent traffic. Operators are responsible for securing the browser profile, external bridge, and trusted controller.",
       "LLM commander profiles and session transcripts are stored in the browser's IndexedDB. The configured endpoint receives the commander's mandate, compacted conversation, player-scoped game observations, and tool results directly from the browser. Project New Shoes does not proxy those requests. API keys are omitted from session exports, but users should still treat exported strategy transcripts as potentially sensitive."
     ],
     "networkActivity": [
       "Opening the hosted page downloads the open-source browser runtime.",
-      "Optional analytics sends only documented broad events when enabled.",
+      "When enabled, Google Analytics receives the broad usage events described above.",
       "Multiplayer uses the project-operated Nostr discovery relay plus public fallbacks, then direct peer-to-peer game channels.",
       "Device transfer uses the same hybrid Nostr discovery set for encrypted connection negotiation, then connects the two participating devices directly for the confirmed encrypted transfer.",
       "Testing or launching with Remote Agent opens outbound signaling connections from the browser and bridge, then exchanges agent traffic directly over a DTLS-encrypted WebRTC data channel. The signaling relay receives only a token-derived room identifier and encrypted SDP/ICE envelopes. A test performs only the authenticated probe and does not register a playable session. The bridge exposes its authenticated controller REST API on loopback by default.",
@@ -396,6 +407,10 @@
     {
       "problem": "Installation runs out of space",
       "answer": "Use browser site-storage controls and the launcher Game Library to inspect or remove old local data. Preserve wanted saves and replays first. Installation needs room for the validated archive set plus browser overhead, mods, user data, and cached movies."
+    },
+    {
+      "problem": "A message says the graphics context was lost",
+      "answer": "The browser has stopped the game's graphics renderer. Use the reload button at the top of the game to restart. You will lose unsaved progress. If this keeps happening, close other graphics-heavy tabs and try a smaller game resolution."
     },
     {
       "problem": "The game is slow or visually wrong",
