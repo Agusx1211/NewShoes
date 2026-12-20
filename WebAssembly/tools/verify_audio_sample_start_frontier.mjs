@@ -40,7 +40,7 @@
 //     - The AR_Play case body calls playAudioEvent(req->m_pendingEvent). This
 //       verifier pins only that single forward edge as the frontier entry.
 //
-//   playAudioEvent branching (MilesAudioManager.cpp @ 661):
+//   playAudioEvent branching (MilesAudioManager.cpp @ 694):
 //     - switch(info->m_soundType) routes AT_Music | AT_Streaming into the
 //       *stream* branch, AT_SoundEffect into the *sample* branch.
 //     - Stream branch (no getFirstStream helper exists; streams are opened
@@ -59,9 +59,9 @@
 //       both 2D and 3D selection.
 //
 //   Pool selection (MilesAudioManager.cpp):
-//     - getFirst2DSample @ 1216: draws from m_availableSamples pool.
-//     - getFirst3DSample @ 1230: draws from m_available3DSamples pool.
-//     - killLowestPrioritySoundImmediately @ 2051: the 3D fallback erases
+//     - getFirst2DSample @ 1253: draws from m_availableSamples pool.
+//     - getFirst3DSample @ 1267: draws from m_available3DSamples pool.
+//     - killLowestPrioritySoundImmediately @ 2110: the 3D fallback erases
 //       from m_playing3DSounds after releasing the selected 3D sound, while
 //       the 2D fallback erases from m_playingSounds after releasing the
 //       selected 2D sound.
@@ -70,13 +70,13 @@
 //       getFirstStreamDecl = -1, and streamOpenCall is the AIL_open_stream line
 //       inside playAudioEvent).
 //
-//   playSample (MilesAudioManager.cpp @ 2826) — 2D sample start body order:
+//   playSample (MilesAudioManager.cpp @ 2888) — 2D sample start body order:
 //     - AIL_init_sample, AIL_register_EOS_callback (completion callback
 //       registration -> setSampleCompleted), initFilters, loadFileForRead
 //       (file loading), AIL_set_sample_file (payload handoff),
 //       AIL_start_sample.
 //
-//   playSample3D (MilesAudioManager.cpp @ 2848) — 3D sample start body order:
+//   playSample3D (MilesAudioManager.cpp @ 2914) — 3D sample start body order:
 //     - getCurrentPositionFromEvent (3D position source), loadFileForRead
 //       (file loading), AIL_set_3D_sample_file (payload handoff),
 //       AIL_register_3D_EOS_callback (completion callback registration ->
@@ -84,17 +84,17 @@
 //       setup), AIL_set_3D_position (3D position setup), initFilters3D,
 //       AIL_start_3D_sample.
 //
-//   playStream (MilesAudioManager.cpp @ 2783) — stream start body order:
+//   playStream (MilesAudioManager.cpp @ 2845) — stream start body order:
 //     - AIL_set_stream_loop_count (music only), AIL_register_stream_callback
 //       (completion callback registration -> setStreamCompleted),
 //       AIL_start_stream. (Stream volume/pan setup happens earlier in
 //       playAudioEvent via AIL_set_stream_volume_pan.)
 //
 //   File loading (MilesAudioManager.cpp / AudioFileCache):
-//     - loadFileForRead @ 1054 forwards to m_audioCache->openFile(event).
-//     - closeFile @ 1060 forwards to m_audioCache->closeFile(fileRead).
-//     - AudioFileCache::openFile (MilesAudioManager.cpp @ 3154) and
-//       AudioFileCache::closeFile (@ 3245) own the real file-buffer lifecycle
+//     - loadFileForRead @ 1087 forwards to m_audioCache->openFile(event).
+//     - closeFile @ 1093 forwards to m_audioCache->closeFile(fileRead).
+//     - AudioFileCache::openFile (MilesAudioManager.cpp @ 3225) and
+//       AudioFileCache::closeFile (@ 3323) own the real file-buffer lifecycle
 //       (pinned as definition anchors only; their bodies are out of scope).
 //
 //   Header anchors (MilesAudioManager.h): playAudioEvent @ 256,
@@ -335,7 +335,7 @@ function main() {
     miles,
     "playAudioEventDefLine",
     /void\s+MilesAudioManager\s*::\s*playAudioEvent\s*\(\s*AudioEventRTS\s*\*\s*event\s*\)/,
-    661,
+    694,
     errors,
     facts,
   );
@@ -498,7 +498,7 @@ function main() {
       miles,
       "getFirst2DSampleDefLine",
       /HSAMPLE\s+MilesAudioManager\s*::\s*getFirst2DSample\s*\(/,
-      1216,
+      1253,
       errors,
       facts,
     );
@@ -512,7 +512,7 @@ function main() {
       miles,
       "getFirst3DSampleDefLine",
       /H3DSAMPLE\s+MilesAudioManager\s*::\s*getFirst3DSample\s*\(/,
-      1230,
+      1267,
       errors,
       facts,
     );
@@ -529,7 +529,7 @@ function main() {
       miles,
       "killLowestPrioritySoundImmediatelyDefLine",
       /Bool\s+MilesAudioManager\s*::\s*killLowestPrioritySoundImmediately\s*\(/,
-      2051,
+      2110,
       errors,
       facts,
     );
@@ -627,7 +627,7 @@ function main() {
       miles,
       "playSampleDefLine",
       /void\s*\*\s*MilesAudioManager\s*::\s*playSample\s*\(/,
-      2826,
+      2888,
       errors,
       facts,
     );
@@ -655,7 +655,7 @@ function main() {
       miles,
       "playSample3DDefLine",
       /void\s*\*\s*MilesAudioManager\s*::\s*playSample3D\s*\(/,
-      2848,
+      2914,
       errors,
       facts,
     );
@@ -700,7 +700,7 @@ function main() {
       miles,
       "playStreamDefLine",
       /void\s+MilesAudioManager\s*::\s*playStream\s*\(/,
-      2783,
+      2845,
       errors,
       facts,
     );
@@ -725,7 +725,7 @@ function main() {
       miles,
       "loadFileForReadDefLine",
       /void\s*\*\s*MilesAudioManager\s*::\s*loadFileForRead\s*\(/,
-      1054,
+      1087,
       errors,
       facts,
     );
@@ -741,7 +741,7 @@ function main() {
       miles,
       "closeFileDefLine",
       /void\s+MilesAudioManager\s*::\s*closeFile\s*\(\s*void\s*\*\s*fileRead\s*\)/,
-      1060,
+      1093,
       errors,
       facts,
     );
@@ -758,7 +758,7 @@ function main() {
     miles,
     "audioFileCacheOpenFileDefLine",
     /void\s*\*\s*AudioFileCache\s*::\s*openFile\s*\(/,
-    3154,
+    3225,
     errors,
     facts,
   );
@@ -766,7 +766,7 @@ function main() {
     miles,
     "audioFileCacheCloseFileDefLine",
     /void\s+AudioFileCache\s*::\s*closeFile\s*\(/,
-    3245,
+    3323,
     errors,
     facts,
   );

@@ -3265,7 +3265,10 @@ void *AudioFileCache::openFile( AudioEventRTS *eventToOpenFrom )
 	openedAudioFile.m_eventInfo = eventToOpenFrom->getAudioEventInfo();
 
 	AILSOUNDINFO soundInfo;
-	AIL_WAV_info(buffer, &soundInfo);
+	if (!buffer || !AIL_WAV_info(buffer, &soundInfo)) {
+		delete [] buffer;
+		return NULL;
+	}
 
 	if (eventToOpenFrom->isPositionalAudio()) {
 		if (soundInfo.channels > 1) {
@@ -3276,12 +3279,16 @@ void *AudioFileCache::openFile( AudioEventRTS *eventToOpenFrom )
 	}
 	
 	if (soundInfo.format == WAVE_FORMAT_IMA_ADPCM) {
-		void *decompressFileBuffer;
-		U32 newFileSize;
-		AIL_decompress_ADPCM(&soundInfo, &decompressFileBuffer, &newFileSize);
+		void *decompressFileBuffer = NULL;
+		U32 newFileSize = 0;
+		const S32 decoded = AIL_decompress_ADPCM(&soundInfo, &decompressFileBuffer, &newFileSize);
+		delete [] buffer;
+		// A cached null buffer would prevent every later request from retrying this file.
+		if (!decoded || !decompressFileBuffer) {
+			return NULL;
+		}
 		fileSize = newFileSize;
 		openedAudioFile.m_compressed = TRUE;
-		delete [] buffer;
 		openedAudioFile.m_file = decompressFileBuffer;
 		openedAudioFile.m_soundInfo = soundInfo;
 		openedAudioFile.m_openCount = 1;
@@ -3354,7 +3361,7 @@ void AudioFileCache::releaseOpenAudioFile( OpenAudioFile *fileToRelease )
 			AIL_mem_free_lock(fileToRelease->m_file);
 		} else { 
 			// Otherwise, we read it, we own it, blow it away.
-			delete [] fileToRelease->m_file;
+			delete [] static_cast<char *>(fileToRelease->m_file);
 		}
 		fileToRelease->m_file = NULL;
 		fileToRelease->m_eventInfo = NULL;

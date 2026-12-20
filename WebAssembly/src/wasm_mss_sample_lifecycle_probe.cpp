@@ -24,6 +24,7 @@ HSAMPLE g_sample_eos_last_handle = 0;
 int g_playback_sample_eos_count = 0;
 HSAMPLE g_playback_sample_eos_last_handle = 0;
 HSAMPLE g_playback_sample = 0;
+S32 g_playback_status_after_start = SMP_DONE;
 
 constexpr U32 kPlaybackSampleRate = 44100;
 constexpr U32 kPlaybackChannels = 2;
@@ -286,6 +287,7 @@ EMSCRIPTEN_KEEPALIVE const char *cnc_port_probe_mss_sample_playback_start()
 
 	AIL_start_sample(g_playback_sample);
 	const S32 status_after_start = AIL_sample_status(g_playback_sample);
+	g_playback_status_after_start = status_after_start;
 	const MSSBrowserSampleState *after_start = MSSBrowserFindSample(g_playback_sample);
 	const bool browser_start_requested =
 		after_start != nullptr && after_start->browser_playback_requested;
@@ -412,6 +414,7 @@ EMSCRIPTEN_KEEPALIVE const char *cnc_port_probe_mss_adpcm_sample_playback_start(
 		AIL_start_sample(g_playback_sample);
 	}
 	const S32 status_after_start = AIL_sample_status(g_playback_sample);
+	g_playback_status_after_start = status_after_start;
 	const MSSBrowserSampleState *after_start = MSSBrowserFindSample(g_playback_sample);
 	const bool browser_start_requested =
 		after_start != nullptr && after_start->browser_playback_requested;
@@ -474,8 +477,9 @@ EMSCRIPTEN_KEEPALIVE const char *cnc_port_probe_mss_adpcm_sample_playback_start(
 
 EMSCRIPTEN_KEEPALIVE const char *cnc_port_probe_mss_sample_playback_finish()
 {
-	const S32 status_before_end = AIL_sample_status(g_playback_sample);
-	AIL_end_sample(g_playback_sample);
+	// The bridge waits for Web Audio's onended callback before requesting this
+	// report. Observe the natural transition without sending a second EOS.
+	const S32 status_before_end = g_playback_status_after_start;
 	const S32 status_after_end = AIL_sample_status(g_playback_sample);
 	MSSBrowserSampleState *before_release = MSSBrowserFindSample(g_playback_sample);
 	const bool browser_end_requested =
@@ -519,6 +523,7 @@ EMSCRIPTEN_KEEPALIVE const char *cnc_port_probe_mss_sample_playback_finish()
 		static_cast<unsigned long long>(g_playback_sample_eos_last_handle));
 
 	g_playback_sample = 0;
+	g_playback_status_after_start = SMP_DONE;
 	return g_mss_sample_playback_finish_json;
 }
 
