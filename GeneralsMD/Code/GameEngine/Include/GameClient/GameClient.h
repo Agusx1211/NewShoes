@@ -244,21 +244,9 @@ private:
  */
 inline Drawable* GameClient::findDrawableByID( const DrawableID id )
 {
-	if( id == INVALID_DRAWABLE_ID )
-		return NULL;
-
-//	DrawablePtrHashIt it = m_drawableHash.find(id);
-//	if (it == m_drawableHash.end()) {
-//		// no such drawable	
-//		return NULL;
-//	}
-//
-//	return (*it).second;
-
-	if( (Int)id < m_drawableVector.size() )
-		return m_drawableVector[(Int)id];
-
-	return NULL;
+	// Slot zero is reserved and never populated by the lookup table writer.
+	const DrawablePtrVector::size_type index = static_cast<DrawablePtrVector::size_type>(id);
+	return index < m_drawableVector.size() ? m_drawableVector[index] : NULL;
 }
 
 
