@@ -22,57 +22,57 @@
 //
 // Verified facts (all source-only, bounded function-body scans):
 //
-//   Sample payload load + Miles-side decode (AudioFileCache::openFile @ 3126):
-//     - TheFileSystem->openFile(strToFind.str())        @ 3156  (raw file open)
-//     - file->readEntireAndClose()                      @ 3163  (full payload -> RAM)
-//     - AIL_WAV_info(buffer, &soundInfo)                @ 3169  (Miles WAV parse)
-//     - WAVE_FORMAT_IMA_ADPCM branch                    @ 3179
-//         -> AIL_decompress_ADPCM(&soundInfo, ...)      @ 3182  (Miles ADPCM decode)
-//     - WAVE_FORMAT_PCM branch                          @ 3189  (passthrough, no decode)
+//   Sample payload load + Miles-side decode (AudioFileCache::openFile @ 3225):
+//     - TheFileSystem->openFile(strToFind.str())        @ 3255  (raw file open)
+//     - file->readEntireAndClose()                      @ 3262  (full payload -> RAM)
+//     - AIL_WAV_info(buffer, &soundInfo)                @ 3268  (Miles WAV parse)
+//     - WAVE_FORMAT_IMA_ADPCM branch                    @ 3281
+//         -> AIL_decompress_ADPCM(&soundInfo, ...)      @ 3284  (Miles ADPCM decode)
+//     - WAVE_FORMAT_PCM branch                          @ 3295  (passthrough, no decode)
 //
 //   Cache entry/exit used by the sample path:
-//     - MilesAudioManager::loadFileForRead @ 1054 delegates to
-//       m_audioCache->openFile(eventToLoadFrom)         @ 1056  (decode entry)
-//     - MilesAudioManager::closeFile       @ 1060 delegates to
-//       m_audioCache->closeFile(fileRead)               @ 1062
-//     - AudioFileCache::closeFile           @ 3217 (refcount decrement)
-//     - AudioFileCache::releaseOpenAudioFile @ 3245 frees the decoded payload:
-//         ADPCM-decompressed via AIL_mem_free_lock      @ 3255
-//         otherwise delete []                           @ 3258
+//     - MilesAudioManager::loadFileForRead @ 1087 delegates to
+//       m_audioCache->openFile(eventToLoadFrom)         @ 1089  (decode entry)
+//     - MilesAudioManager::closeFile       @ 1093 delegates to
+//       m_audioCache->closeFile(fileRead)               @ 1095
+//     - AudioFileCache::closeFile           @ 3323 (refcount decrement)
+//     - AudioFileCache::releaseOpenAudioFile @ 3351 frees the decoded payload:
+//         ADPCM-decompressed via AIL_mem_free_lock      @ 3361
+//         otherwise delete []                           @ 3364
 //
 //   Decoded payload -> Miles sample handle (the decode/playback boundary):
-//     - playSample   @ 2798, body order:
+//     - playSample   @ 2888, body order:
 //         loadFileForRead(event)  ->  AIL_set_sample_file(sample, fileBuffer, 0)
-//                                                       @ 2810
-//                                  ->  AIL_start_sample @ 2813
-//     - playSample3D @ 2820, body order:
+//                                                       @ 2901
+//                                  ->  AIL_start_sample @ 2904
+//     - playSample3D @ 2914, body order:
 //         loadFileForRead(event)  ->  AIL_set_3D_sample_file(sample3D, fileBuffer)
-//                                                       @ 2827
-//                                  ->  AIL_start_3D_sample @ 2847
+//                                                       @ 2922
+//                                  ->  AIL_start_3D_sample @ 2942
 //
 //   Stream payload -> Miles (Miles decodes via registered file callbacks):
-//     - init @ 444 registers callbacks via
+//     - init @ 477 registers callbacks via
 //       AIL_set_file_callbacks(streamingFileOpen, streamingFileClose,
-//                              streamingFileSeek, streamingFileRead) @ 458
-//     - streamingFileOpen  @ 3065 opens via
-//       TheFileSystem->openFile(fileName, File::READ | File::STREAMING) @ 3073
-//     - streamingFileClose @ 3078, streamingFileSeek @ 3084,
-//       streamingFileRead  @ 3090 (feeds raw bytes to Miles for internal decode)
+//                              streamingFileSeek, streamingFileRead) @ 491
+//     - streamingFileOpen  @ 3164 opens via
+//       TheFileSystem->openFile(fileName, File::READ | File::STREAMING) @ 3172
+//     - streamingFileClose @ 3177, streamingFileSeek @ 3183,
+//       streamingFileRead  @ 3295 (feeds raw bytes to Miles for internal decode)
 //     - playAudioEvent opens the Miles stream by filename via
-//       AIL_open_stream(m_digitalHandle, fileToPlay.str(), 0) @ 720
-//     - playStream @ 2783, body order:
-//         AIL_register_stream_callback(stream, setStreamCompleted) @ 2790
-//         -> AIL_start_stream(stream) @ 2791
+//       AIL_open_stream(m_digitalHandle, fileToPlay.str(), 0) @ 753
+//     - playStream @ 2845, body order:
+//         AIL_register_stream_callback(stream, setStreamCompleted) @ 2852
+//         -> AIL_start_stream(stream) @ 2853
 //     - friend_forcePlayAudioEventRTS uses the separate filename-only path
-//       AIL_quick_load_and_play(fileToPlay.str(), 1, 0) @ 3035 (Miles loads +
+//       AIL_quick_load_and_play(fileToPlay.str(), 1, 0) @ 3134 (Miles loads +
 //       decodes internally; no cache buffer crosses the boundary).
 //
 //   Lifecycle transitions that own decoded-payload lifetime:
-//     - allocatePlayingAudio sets m_status = PS_Playing   @ 1070
-//     - notifyOfAudioCompletion @ 1531 sets m_status = PS_Stopped @ 1589
+//     - allocatePlayingAudio sets m_status = PS_Playing   @ 1103
+//     - notifyOfAudioCompletion @ 1569 sets m_status = PS_Stopped @ 1627
 //       (decoded buffer released on the next processPlayingList sweep via
 //        releasePlayingAudio -> closeFile -> releaseOpenAudioFile)
-//     - releaseMilesHandles @ 1076 stops samples / closes streams.
+//     - releaseMilesHandles @ 1109 stops samples / closes streams.
 //
 //   Immediate header/shim/file.h anchors:
 //     - MilesAudioManager.h: loadFileForRead @ 260, closeFile @ 261,
@@ -213,7 +213,7 @@ function main() {
     cpp.lines,
     /void\s*\*\s*AudioFileCache\s*::\s*openFile\s*\(/,
   );
-  assertDefAt("AudioFileCache::openFile", openFileLine, 3126, errors, facts);
+  assertDefAt("AudioFileCache::openFile", openFileLine, 3225, errors, facts);
   if (openFileLine > 0) {
     const range = functionBodyLineRange(cpp.lines, openFileLine);
     if (!range) {
@@ -225,13 +225,14 @@ function main() {
       // Full payload read into a RAM buffer.
       { key: "readEntireAndClose", re: /readEntireAndClose\s*\(/ },
       // Miles parses the WAV header into AILSOUNDINFO.
-      { key: "AIL_WAV_info", re: /AIL_WAV_info\s*\(/ },
+      { key: "AIL_WAV_info", re: /!AIL_WAV_info\s*\(/ },
       // Branch on IMA ADPCM, then Miles decodes ADPCM -> PCM.
       {
         key: "WAVE_FORMAT_IMA_ADPCM_branch",
         re: /WAVE_FORMAT_IMA_ADPCM/,
       },
       { key: "AIL_decompress_ADPCM", re: /AIL_decompress_ADPCM\s*\(/ },
+      { key: "decodeFailureCheck", re: /if\s*\(\s*!decoded\s*\|\|\s*!decompressFileBuffer\s*\)/ },
       // PCM passthrough branch (no decode).
       { key: "WAVE_FORMAT_PCM_branch", re: /WAVE_FORMAT_PCM/ },
     ];
@@ -254,7 +255,7 @@ function main() {
   assertDefAt(
     "MilesAudioManager::loadFileForRead",
     loadFileForReadLine,
-    1054,
+    1087,
     errors,
     facts,
   );
@@ -286,7 +287,7 @@ function main() {
   assertDefAt(
     "MilesAudioManager::closeFile",
     closeFileLine,
-    1060,
+    1093,
     errors,
     facts,
   );
@@ -318,7 +319,7 @@ function main() {
   assertDefAt(
     "AudioFileCache::closeFile",
     cacheCloseFileLine,
-    3217,
+    3323,
     errors,
     facts,
   );
@@ -331,7 +332,7 @@ function main() {
   assertDefAt(
     "AudioFileCache::releaseOpenAudioFile",
     releaseOpenAudioFileLine,
-    3245,
+    3351,
     errors,
     facts,
   );
@@ -353,7 +354,7 @@ function main() {
           cpp.lines,
           range.start,
           range.end,
-          /delete\s*\[\]\s*fileToRelease->m_file/,
+          /delete\s*\[\]\s*static_cast\s*<\s*char\s*\*\s*>\s*\(\s*fileToRelease->m_file\s*\)/,
         )
       : -1;
     facts.releaseOpenAudioFile_body = {
@@ -367,7 +368,7 @@ function main() {
     }
     if (del === -1) {
       errors.push(
-        "releaseOpenAudioFile: delete [] fileToRelease->m_file not found in body",
+        "releaseOpenAudioFile: missing char array deletion for fileToRelease->m_file",
       );
     }
   }
@@ -379,7 +380,7 @@ function main() {
     cpp.lines,
     /void\s*\*\s*MilesAudioManager\s*::\s*playSample\s*\(/,
   );
-  assertDefAt("MilesAudioManager::playSample", playSampleLine, 2798, errors, facts);
+  assertDefAt("MilesAudioManager::playSample", playSampleLine, 2888, errors, facts);
   if (playSampleLine > 0) {
     const range = functionBodyLineRange(cpp.lines, playSampleLine);
     if (!range) {
@@ -406,7 +407,7 @@ function main() {
   assertDefAt(
     "MilesAudioManager::playSample3D",
     playSample3DLine,
-    2820,
+    2914,
     errors,
     facts,
   );
@@ -436,7 +437,7 @@ function main() {
     cpp.lines,
     /void\s+MilesAudioManager\s*::\s*init\s*\(\s*\)/,
   );
-  assertDefAt("MilesAudioManager::init", initLine, 444, errors, facts);
+  assertDefAt("MilesAudioManager::init", initLine, 477, errors, facts);
   if (initLine > 0) {
     const range = functionBodyLineRange(cpp.lines, initLine);
     if (!range) {
@@ -471,9 +472,9 @@ function main() {
       streamingFileOpenRef: registersOpen,
       streamingFileReadRef: registersRead,
     };
-    if (setCallbacks !== 458) {
+    if (setCallbacks !== 491) {
       errors.push(
-        `init: AIL_set_file_callbacks(...) expected at line 458 but found at ${setCallbacks}`,
+        `init: AIL_set_file_callbacks(...) expected at line 491 but found at ${setCallbacks}`,
       );
     }
     if (registersOpen === -1 || registersRead === -1) {
@@ -493,7 +494,7 @@ function main() {
   assertDefAt(
     "streamingFileOpen",
     streamingFileOpenLine,
-    3065,
+    3164,
     errors,
     facts,
   );
@@ -517,9 +518,9 @@ function main() {
       TheFileSystem_openFile: open,
       File_STREAMING: streaming,
     };
-    if (open !== 3073) {
+    if (open !== 3172) {
       errors.push(
-        `streamingFileOpen: TheFileSystem->openFile(...) expected at line 3073 but found at ${open}`,
+        `streamingFileOpen: TheFileSystem->openFile(...) expected at line 3172 but found at ${open}`,
       );
     }
     if (streaming === -1) {
@@ -545,19 +546,19 @@ function main() {
   facts.streamingFileCloseDefLine = streamingFileCloseLine;
   facts.streamingFileSeekDefLine = streamingFileSeekLine;
   facts.streamingFileReadDefLine = streamingFileReadLine;
-  if (streamingFileCloseLine !== 3078) {
+  if (streamingFileCloseLine !== 3177) {
     errors.push(
-      `streamingFileClose expected at line 3078 but found at ${streamingFileCloseLine}`,
+      `streamingFileClose expected at line 3177 but found at ${streamingFileCloseLine}`,
     );
   }
-  if (streamingFileSeekLine !== 3084) {
+  if (streamingFileSeekLine !== 3183) {
     errors.push(
-      `streamingFileSeek expected at line 3084 but found at ${streamingFileSeekLine}`,
+      `streamingFileSeek expected at line 3183 but found at ${streamingFileSeekLine}`,
     );
   }
-  if (streamingFileReadLine !== 3090) {
+  if (streamingFileReadLine !== 3189) {
     errors.push(
-      `streamingFileRead expected at line 3090 but found at ${streamingFileReadLine}`,
+      `streamingFileRead expected at line 3189 but found at ${streamingFileReadLine}`,
     );
   }
 
@@ -582,9 +583,9 @@ function main() {
         )
       : -1;
     facts.playAudioEvent_body = { AIL_open_stream: openStream };
-    if (openStream !== 720) {
+    if (openStream !== 753) {
       errors.push(
-        `playAudioEvent: AIL_open_stream(...) expected at line 720 but found at ${openStream}`,
+        `playAudioEvent: AIL_open_stream(...) expected at line 753 but found at ${openStream}`,
       );
     }
   }
@@ -593,7 +594,7 @@ function main() {
     cpp.lines,
     /void\s+MilesAudioManager\s*::\s*playStream\s*\(/,
   );
-  assertDefAt("MilesAudioManager::playStream", playStreamLine, 2783, errors, facts);
+  assertDefAt("MilesAudioManager::playStream", playStreamLine, 2845, errors, facts);
   if (playStreamLine > 0) {
     const range = functionBodyLineRange(cpp.lines, playStreamLine);
     if (!range) {
@@ -622,9 +623,9 @@ function main() {
     (line) => /AIL_quick_load_and_play\s*\(/.test(line),
   );
   facts.AIL_quick_load_and_play_line = quickLoadLine;
-  if (quickLoadLine !== 3035) {
+  if (quickLoadLine !== 3134) {
     errors.push(
-      `AIL_quick_load_and_play(...) expected at line 3035 but found at ${quickLoadLine}`,
+      `AIL_quick_load_and_play(...) expected at line 3134 but found at ${quickLoadLine}`,
     );
   }
 
@@ -645,9 +646,9 @@ function main() {
       ? firstMatchInRange(cpp.lines, range.start, range.end, /m_status\s*=\s*PS_Playing/)
       : -1;
     facts.allocatePlayingAudio_body = { PS_Playing: ps };
-    if (ps !== 1070) {
+    if (ps !== 1103) {
       errors.push(
-        `allocatePlayingAudio: m_status = PS_Playing expected at line 1070 but found at ${ps}`,
+        `allocatePlayingAudio: m_status = PS_Playing expected at line 1103 but found at ${ps}`,
       );
     }
   }
@@ -659,7 +660,7 @@ function main() {
   assertDefAt(
     "MilesAudioManager::notifyOfAudioCompletion",
     notifyLine,
-    1531,
+    1569,
     errors,
     facts,
   );
@@ -672,9 +673,9 @@ function main() {
       ? firstMatchInRange(cpp.lines, range.start, range.end, /m_status\s*=\s*PS_Stopped/)
       : -1;
     facts.notifyOfAudioCompletion_body = { PS_Stopped: ps };
-    if (ps !== 1589) {
+    if (ps !== 1627) {
       errors.push(
-        `notifyOfAudioCompletion: m_status = PS_Stopped expected at line 1589 but found at ${ps}`,
+        `notifyOfAudioCompletion: m_status = PS_Stopped expected at line 1627 but found at ${ps}`,
       );
     }
   }
@@ -686,7 +687,7 @@ function main() {
   assertDefAt(
     "MilesAudioManager::releaseMilesHandles",
     releaseMilesHandlesLine,
-    1076,
+    1109,
     errors,
     facts,
   );

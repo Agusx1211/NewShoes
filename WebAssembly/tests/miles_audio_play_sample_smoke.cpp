@@ -154,7 +154,14 @@ class SmokeLocalFileSystem : public LocalFileSystem
 public:
 	void addFile(const char *filename, const std::vector<char> &payload)
 	{
-		m_entries.push_back({ filename != nullptr ? filename : "", payload });
+		const std::string name = filename != nullptr ? filename : "";
+		for (SmokeFileEntry &entry : m_entries) {
+			if (entry.name == name) {
+				entry.payload = payload;
+				return;
+			}
+		}
+		m_entries.push_back({ name, payload });
 	}
 
 	void init() override {}
@@ -505,6 +512,51 @@ void configureAudioEventInfo(AudioEventInfo &info)
 	info.m_soundType = AT_SoundEffect;
 }
 
+void checkAudioCacheRetry(SmokeLocalFileSystem &files, AudioEventRTS &event, const std::vector<char> &wave)
+{
+	StackAudioEventInfo otherInfo;
+	configureAudioEventInfo(otherInfo);
+	otherInfo.m_audioName = kAllEventName;
+	otherInfo.m_sounds[0] = kAllSoundBaseName1;
+	AudioEventRTS other(kAllEventName);
+	other.setAudioEventInfo(&otherInfo);
+	other.generateFilename();
+	other.generatePlayInfo();
+	require(other.getFilename() == kAllSoundPath1, "cache test needs a second sample");
+
+	AudioFileCache cache;
+	cache.setMaxSize(static_cast<UnsignedInt>(wave.size()));
+	// A four-byte block cannot hold both channels' IMA predictor headers.
+	auto rejected = wave;
+	writeU16LE(rejected, 20, WAVE_FORMAT_IMA_ADPCM);
+	writeU16LE(rejected, 34, 4);
+	files.addFile(kSoundPath, rejected);
+	require(cache.openFile(&event) == nullptr, "undecodable ADPCM entered the sample cache");
+	require(cache.getCurrentlyUsedSize() == 0, "failed ADPCM decode consumed cache space");
+
+	files.addFile(kSoundPath, wave);
+	void *sample = cache.openFile(&event);
+	require(sample != nullptr && std::memcmp(sample, wave.data(), wave.size()) == 0,
+		"failed ADPCM decode blocked retry with a valid file at the same path");
+	require(cache.openFile(&event) == sample, "cache hit did not reuse the sample");
+	require(cache.getCurrentlyUsedSize() == wave.size(), "cache hit changed byte accounting");
+	cache.closeFile(sample);
+	require(cache.openFile(&other) == nullptr, "evicted a sample with an outstanding reference");
+	cache.closeFile(sample);
+
+	// The WAV parser can fill in the format before discovering a missing data chunk.
+	std::vector<char> formatOnly(wave.begin(), wave.begin() + 36);
+	writeU32LE(formatOnly, 4, 28);
+	files.addFile(kAllSoundPath1, formatOnly);
+	require(cache.openFile(&other) == nullptr, "cached an incomplete PCM file");
+	require(cache.getCurrentlyUsedSize() == wave.size(), "failed parse evicted a valid sample");
+	files.addFile(kAllSoundPath1, wave);
+	void *replacement = cache.openFile(&other);
+	require(replacement != nullptr, "repaired file could not replace an idle sample");
+	require(cache.getCurrentlyUsedSize() == wave.size(), "eviction changed cache accounting");
+	cache.closeFile(replacement);
+}
+
 } // namespace
 
 AudioManager::AudioManager() :
@@ -817,6 +869,7 @@ int main()
 		event.generatePlayInfo();
 		event.setPlayingHandle(AHSV_FirstHandle);
 		require(event.getFilename() == kSoundPath, "event did not resolve through the original filename path");
+		checkAudioCacheRetry(local_file_system, event, wave);
 
 		StackAudioRequest request;
 		request.m_request = AR_Play;

@@ -348,14 +348,14 @@ function main() {
       probe.lines,
       /\bcnc_port_probe_mss_sample_lifecycle\s*\(/,
     );
-    probeFacts.entryFunction = { expectedLine: 104, line: fnLine };
+    probeFacts.entryFunction = { expectedLine: 105, line: fnLine };
     if (fnLine === -1) {
       errors.push(
         "wasm_mss_sample_lifecycle_probe missing cnc_port_probe_mss_sample_lifecycle definition",
       );
-    } else if (fnLine !== 104) {
+    } else if (fnLine !== 105) {
       errors.push(
-        `wasm_mss_sample_lifecycle_probe cnc_port_probe_mss_sample_lifecycle expected at line 104 but found at ${fnLine}`,
+        `wasm_mss_sample_lifecycle_probe cnc_port_probe_mss_sample_lifecycle expected at line 105 but found at ${fnLine}`,
       );
     }
 
@@ -363,14 +363,14 @@ function main() {
       ? functionBodyLineRange(probe.lines, fnLine)
       : null;
     const probeCalls = [
-      { name: "AIL_allocate_sample_handle", line: 116 },
-      { name: "AIL_init_sample", line: 119 },
-      { name: "AIL_set_sample_user_data", line: 120 },
-      { name: "AIL_set_sample_file", line: 123 },
-      { name: "AIL_register_EOS_callback", line: 124 },
-      { name: "AIL_start_sample", line: 146 },
-      { name: "AIL_stop_sample", line: 149 },
-      { name: "AIL_release_sample_handle", line: 169 },
+      { name: "AIL_allocate_sample_handle", line: 117 },
+      { name: "AIL_init_sample", line: 120 },
+      { name: "AIL_set_sample_user_data", line: 121 },
+      { name: "AIL_set_sample_file", line: 124 },
+      { name: "AIL_register_EOS_callback", line: 125 },
+      { name: "AIL_start_sample", line: 147 },
+      { name: "AIL_stop_sample", line: 150 },
+      { name: "AIL_release_sample_handle", line: 170 },
     ];
     const probeCallFacts = {};
     prevActual = -1;

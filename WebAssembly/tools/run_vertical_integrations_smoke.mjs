@@ -316,7 +316,8 @@ const steps = [
           && payload.manager?.samples2D === 2
           && payload.manager?.available2DAfterRelease === 2
           && payload.manager?.playingSoundsAfterRelease === 0
-          && payload.manager?.audioEventReleases === 1,
+          && payload.allSequence?.length === 3
+          && payload.manager?.audioEventReleases === 2,
         "MilesAudioManager play-sample smoke did not prove original processRequest/playAudioEvent/playSample lifecycle", payload);
     },
   },
@@ -338,7 +339,8 @@ const steps = [
           && payload.originalMilesManager?.wav?.rate === 44100
           && payload.originalMilesManager?.wav?.channels === 2
           && payload.originalMilesManager?.wav?.bits === 16
-          && payload.originalMilesManager?.manager?.audioEventReleases === 1
+          && payload.originalMilesManager?.allSequence?.length === 3
+          && payload.originalMilesManager?.manager?.audioEventReleases === 2
           && payload.browserMssSamplePlayback?.runtimePlayback === true
           && payload.browserMssSamplePlayback?.completed === 1
           && payload.browserMssSamplePlayback?.released === 1

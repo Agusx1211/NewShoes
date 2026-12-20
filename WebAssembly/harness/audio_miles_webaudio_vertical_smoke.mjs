@@ -83,7 +83,8 @@ function runOriginalMilesManagerSmoke(adpcmInputPath = null, adpcmDumpPath = nul
     throw new Error(`miles-audio-play-sample-smoke failed: ${result.stderr || result.stdout}`);
   }
   const payload = extractJson(result.stdout, "miles-audio-play-sample-smoke");
-  const expectedReleases = adpcmInputPath ? 2 : 1;
+  // The three AC_ALL samples share one event, in addition to PCM and optional ADPCM.
+  const expectedReleases = adpcmInputPath ? 3 : 2;
   expect(payload.ok === true
       && payload.path === "MilesAudioManager::processRequest->playAudioEvent->playSample"
       && payload.request === "AR_Play"
@@ -103,6 +104,9 @@ function runOriginalMilesManagerSmoke(adpcmInputPath = null, adpcmDumpPath = nul
       && payload.manager?.samples2D === 2
       && payload.manager?.available2DAfterRelease === 2
       && payload.manager?.playingSoundsAfterRelease === 0
+      && payload.allSequence?.length === 3
+      && payload.allSequence.every((path, index) =>
+        path === `Data\\Audio\\Sounds\\PortSmokeAll${index + 1}.wav`)
       && payload.manager?.audioEventReleases === expectedReleases
       && (adpcmInputPath ? payload.adpcm !== null : payload.adpcm === null),
     "original MilesAudioManager sample leg mismatch", payload);
@@ -621,6 +625,7 @@ try {
       sample: originalMilesManager.sample,
       wav: originalMilesManager.wav,
       manager: originalMilesManager.manager,
+      allSequence: originalMilesManager.allSequence,
     },
     adpcmDecode: {
       boundary: "AudioFileCache::openFile -> AIL_WAV_info -> AIL_decompress_ADPCM",
